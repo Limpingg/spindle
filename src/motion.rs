@@ -70,7 +70,7 @@ pub fn apply(ctx: &egui::Context, reduced: bool) {
 }
 
 fn reduced_id() -> egui::Id {
-    egui::Id::new("spindle-reduced-motion")
+    egui::Id::unique("spindle-reduced-motion")
 }
 
 /// Whether less motion is asked for, as last applied to `ctx`.
