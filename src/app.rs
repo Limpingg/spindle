@@ -999,6 +999,11 @@ pub struct App {
     rootlist_read_at: Option<Instant>,
     /// Whether the window had focus last frame.
     window_focused: bool,
+    /// Spindle: whether another app fills the screen; see `game_mode`.
+    game_mode: crate::game_mode::GameMode,
+    game_covered: bool,
+    /// Spindle: Ctrl+Alt keys that work while a game has the focus.
+    hotkeys: crate::hotkeys::Hotkeys,
     /// Coming back to the window asked for the tree, and it has not been
     /// read since.
     rootlist_wanted: bool,
@@ -1655,6 +1660,9 @@ impl App {
             account_caches_due: false,
             rootlist_read_at: None,
             window_focused: true,
+            game_mode: crate::game_mode::GameMode::default(),
+            game_covered: false,
+            hotkeys: crate::hotkeys::Hotkeys::default(),
             rootlist_wanted: false,
             editable_by_grant: std::collections::BTreeSet::new(),
             pending_link: None,
@@ -6101,6 +6109,14 @@ impl App {
             self.accent_missing.clear();
             self.accent_failed.clear();
         }
+    }
+
+    /// Spindle: turns the game keys on or off with their setting and runs
+    /// the ones pressed since the last pass.
+    fn handle_hotkeys(&mut self, ctx: &egui::Context) {
+        self.hotkeys.set(self.settings.global_hotkeys, ctx);
+        let pressed = self.hotkeys.pressed();
+        self.actions.extend(pressed);
     }
 
     fn handle_tray(&mut self) {
@@ -15550,6 +15566,7 @@ impl App {
         self.sync_power(ctx);
         self.sync_motion(ctx);
         self.handle_tray();
+        self.handle_hotkeys(ctx);
         self.handle_app_menu(ctx);
         #[cfg(target_os = "macos")]
         self.handle_dock_menu();
@@ -15730,6 +15747,9 @@ impl App {
         let shown =
             !self.window_hidden && !ctx.input(|input| input.viewport().minimized.unwrap_or(false));
         let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
+        // Spindle: a window behind a fullscreen game is as good as hidden.
+        self.game_covered = shown && !focused && self.game_mode.covered();
+        let shown = shown && !self.game_covered;
         let budget = crate::power::budget(conditions, shown, focused);
         if budget != self.budget {
             log::debug!("budget: {budget:?}");
@@ -15805,9 +15825,10 @@ impl App {
         } else {
             Duration::from_millis(1000)
         };
+        // Spindle: nobody sees the progress bar behind a fullscreen game.
         let playing = self
             .now_playing()
-            .is_some_and(|now| now.playing)
+            .is_some_and(|now| now.playing && !self.game_covered)
             .then_some(progress);
         let pending = self
             .any_play_pending()

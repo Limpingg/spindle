@@ -258,6 +258,11 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # (src/window.rs).
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSDate", "NSObjCRuntime", "NSRunLoop", "NSString", "NSThread", "NSDictionary", "NSAttributedString", "NSData"] }
 
+# Spindle: play, pause, skip and volume keys that work while a game has
+# the focus (src/hotkeys.rs).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+global-hotkey = "0.7"
+
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }
 # Message loops, the taskbar thumbnail buttons and window styles, and DPAPI

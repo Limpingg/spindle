@@ -850,6 +850,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         )
         .when(!cfg!(target_os = "macos")),
         RowText::new(start_with_computer.clone(), start_detail).when(start_available),
+        // Spindle: index 16.
+        RowText::new(
+            gettext(locale, "Keys that work in games"),
+            gettext(locale, crate::hotkeys::DESCRIPTION),
+        )
+        .when(cfg!(any(windows, target_os = "macos"))),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
         playback_rows[index].available &= built_in;
@@ -1091,6 +1097,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     start_choice,
                 );
             }
+            #[cfg(any(windows, target_os = "macos"))]
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[16], |ui| {
+                let label = gettext(locale, "Keys that work in games");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.global_hotkeys)
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
             #[cfg(target_os = "macos")]
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[11], |ui| {
                 if widgets::switch(

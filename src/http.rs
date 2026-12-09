@@ -91,7 +91,18 @@ pub fn build_blocking(
 }
 
 fn client_builder(proxy: &ProxyConfig) -> Result<reqwest::ClientBuilder, String> {
-    apply_proxy(plain_builder().user_agent(user_agent()), proxy)
+    apply_proxy(
+        plain_builder()
+            .user_agent(user_agent())
+            // Spindle: after the PC wakes, pooled connections are dead.
+            // Without these a read sat on one until the 30 s timeout: give
+            // up on a connection that cannot be made in 8 s, probe idle
+            // ones, and drop any left unused for 30 s.
+            .connect_timeout(Duration::from_secs(8))
+            .tcp_keepalive(Duration::from_secs(30))
+            .pool_idle_timeout(Duration::from_secs(30)),
+        proxy,
+    )
 }
 
 pub(crate) fn blocking_builder(

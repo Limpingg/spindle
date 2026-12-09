@@ -274,6 +274,12 @@ pub struct Settings {
     pub bitrate: u16,
     pub normalisation: bool,
     pub autoplay: bool,
+    /// Spindle: Ctrl+Alt play, pause, skip and volume keys that work while
+    /// another app has the focus (src/hotkeys.rs).
+    pub global_hotkeys: bool,
+    /// Spindle: the Connect panel's output list stays open once opened,
+    /// so switching a GoXLR channel is one click.
+    pub connect_outputs_open: bool,
     pub gapless: bool,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
@@ -519,6 +525,8 @@ impl Default for Settings {
             bitrate: 320,
             normalisation: false,
             autoplay: true,
+            global_hotkeys: true,
+            connect_outputs_open: false,
             gapless: true,
             audio_device: None,
             local_files_folder: None,

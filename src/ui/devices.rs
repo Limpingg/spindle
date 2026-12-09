@@ -735,8 +735,8 @@ fn current_card(
         Some(device) if !is_local => (device.name.clone(), device.kind.clone()),
         _ => (app.settings.device_name.clone(), "computer".to_string()),
     };
-    let open_id = ui.make_persistent_id("connect-outputs-open");
-    let mut open = ui.data(|data| data.get_temp::<bool>(open_id).unwrap_or(false));
+    // Spindle: remembered in settings, across panels and runs.
+    let mut open = app.settings.connect_outputs_open;
     // Spindle: the playing device's card is a neutral raised card with a
     // faint green edge; the green name and icon mark it, so the slider
     // inside keeps its usual contrast.
@@ -876,7 +876,10 @@ fn current_card(
             ui.add_space(6.0);
             jam_line(app, ui);
         });
-    ui.data_mut(|data| data.insert_temp(open_id, open));
+    if open != app.settings.connect_outputs_open {
+        app.settings.connect_outputs_open = open;
+        app.mark_settings_dirty();
+    }
 }
 
 /// The Jam under the playing device: its name while one runs, an offer to

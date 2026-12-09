@@ -182,10 +182,21 @@ pub async fn search(
                         "persistedQuery": {"version": 1, "sha256Hash": SEARCH_DESKTOP_HASH}
                     }
                 });
-                match web
-                    .partner_request_as(bearer, &client_token, &request, web_headers, get)
-                    .await
-                {
+                // Spindle: one attempt that hangs gives up after 3 s and
+                // ends the search here, so the Web API answers at once
+                // instead of after the whole 10 s; the backoff below then
+                // skips this search for a while, as after a refusal.
+                let attempt = tokio::time::timeout(
+                    std::time::Duration::from_secs(3),
+                    web.partner_request_as(bearer, &client_token, &request, web_headers, get),
+                )
+                .await;
+                let Ok(attempt) = attempt else {
+                    log::warn!("session search as {name} with {bearer_name} took over 3 s");
+                    last_error = Some(anyhow::anyhow!("Spotify's search did not answer"));
+                    break 'forms;
+                };
+                match attempt {
                     Ok(answer) if answer.pointer("/data/searchV2").is_some() => {
                         log::info!("session search answered as {name} with {bearer_name}");
                         WORKING.store(index, std::sync::atomic::Ordering::Relaxed);

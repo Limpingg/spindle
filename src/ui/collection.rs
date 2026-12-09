@@ -1052,7 +1052,11 @@ impl fastframe_ui::TableStyle for SongTableStyle {
     }
 
     fn paint_header(&self, header: &fastframe_ui::TableHeaderConfiguration<'_>) {
-        let color = if header.sort == fastframe_ui::ColumnSort::None {
+        // Spindle: the list's own order (by number, first to last) is no
+        // choice the listener made, so it is not marked green.
+        let own_order = header.key == column::NUMBER
+            && header.sort == fastframe_ui::ColumnSort::Ascending;
+        let color = if header.sort == fastframe_ui::ColumnSort::None || own_order {
             self.palette.secondary
         } else {
             self.palette.accent

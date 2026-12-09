@@ -377,8 +377,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     Some(Align::Min),
                 );
             }
-            // Spindle: the first line close under the song's header.
-            ui.add_space(2.0);
+            // Spindle: the first line starts clear of the top fade.
+            ui.add_space(24.0);
             // Where the line being sung and the last line end, for the room
             // the last line needs below it.
             let mut sung_center = None;
@@ -491,7 +491,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         let fill = lyrics_fill(&palette, None);
         let rect = scroll.inner_rect;
         let painter = ui.painter_at(rect);
-        let fade = 28.0_f32.min(rect.height() / 4.0);
+        let fade = 32.0_f32.min(rect.height() / 4.0);
         let mut mesh = egui::Mesh::default();
         let clear = egui::Color32::from_rgba_unmultiplied(fill.r(), fill.g(), fill.b(), 0);
         let mut band = |top: f32, bottom: f32, upper: egui::Color32, lower: egui::Color32| {
@@ -505,8 +505,10 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         };
         // Solid for the first 14 px, so no ghost of a line hangs under
         // the song's row.
-        band(rect.top(), rect.top() + 4.0, fill, fill);
-        band(rect.top() + 4.0, rect.top() + 4.0 + fade, fill, clear);
+        // Spindle: a line cut by the panel's top edge is mostly hidden by
+        // the solid strip and the rest of it fades, never a flat cut.
+        band(rect.top(), rect.top() + 8.0, fill, fill);
+        band(rect.top() + 8.0, rect.top() + 8.0 + fade, fill, clear);
         band(rect.bottom() - fade, rect.bottom(), clear, fill);
         painter.add(mesh);
     }

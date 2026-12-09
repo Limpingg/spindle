@@ -3,6 +3,10 @@
 pub mod account_cache;
 pub mod api;
 pub mod app;
+/// Spindle: notices a fullscreen game so the window stops drawing.
+pub mod game_mode;
+/// Spindle: Ctrl+Alt playback keys that work while a game has the focus.
+pub mod hotkeys;
 #[cfg(target_os = "linux")]
 pub mod appearance;
 pub mod auth;
