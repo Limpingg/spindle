@@ -29,6 +29,25 @@ use crate::http::Http;
 /// scaled to the 192 or so pixels it covers and holds about 200 KB, so a page
 /// of cards stays well inside it.
 const HELD_BYTES: usize = 64 * 1024 * 1024;
+
+/// Spindle: the budget with the memory saver on (see `crate::lean`).
+const LEAN_HELD_BYTES: usize = 24 * 1024 * 1024;
+
+/// Spindle: whether the memory saver is on, set by the app each pass.
+static LEAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Spindle: turns the smaller artwork budget on or off.
+pub fn set_lean(lean: bool) {
+    LEAN.store(lean, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn held_bytes() -> usize {
+    if LEAN.load(std::sync::atomic::Ordering::Relaxed) {
+        LEAN_HELD_BYTES
+    } else {
+        HELD_BYTES
+    }
+}
 const MAX_ART_BYTES: usize = 8 * 1024 * 1024;
 
 /// How long another copy of the same artwork goes on being painted without
@@ -212,6 +231,16 @@ impl ArtLoader {
     /// size, and the oldest artwork above the memory limit, with every
     /// scaled copy of it on the GPU.
     pub fn evict(&self, ctx: &egui::Context) {
+        self.evict_to(ctx, held_bytes());
+    }
+
+    /// Spindle: lets go of every cover, for a window nobody sees; they load
+    /// again from the disk cache when it shows.
+    pub fn release_all(&self, ctx: &egui::Context) {
+        self.evict_to(ctx, 0);
+    }
+
+    fn evict_to(&self, ctx: &egui::Context, budget: usize) {
         let superseded = superseded(
             &mut self
                 .inner
@@ -248,7 +277,7 @@ impl ArtLoader {
                     Entry::Pending => {}
                 }
             }
-            failed.extend(over_budget(held, HELD_BYTES));
+            failed.extend(over_budget(held, budget));
             failed
         };
         for url in letting_go {

@@ -1014,6 +1014,8 @@ pub struct App {
     /// Spindle: the song a row's plus opened the playlist picker for, and
     /// where the picker sits.
     pub row_picker: Option<(PlayableItem, egui::Pos2)>,
+    /// Spindle: how long the window has gone unseen, for the memory saver.
+    unseen: crate::lean::Unseen,
     /// Coming back to the window asked for the tree, and it has not been
     /// read since.
     rootlist_wanted: bool,
@@ -1684,6 +1686,7 @@ impl App {
             sleep: None,
             was_on_soloist: false,
             row_picker: None,
+            unseen: crate::lean::Unseen::default(),
             rootlist_wanted: false,
             editable_by_grant: std::collections::BTreeSet::new(),
             pending_link: None,
@@ -6140,6 +6143,26 @@ impl App {
         self.actions.extend(pressed);
         self.handle_sleep(ctx);
         self.note_soloist_fallback();
+        self.save_memory(ctx);
+    }
+
+    /// Spindle: the memory saver's budget, and letting go of artwork and
+    /// old pages once the window has gone unseen for a minute.
+    fn save_memory(&mut self, ctx: &egui::Context) {
+        let lean = self
+            .settings
+            .memory_saver
+            .unwrap_or_else(crate::lean::small_ram);
+        crate::images::set_lean(lean);
+        let unseen = self.window_hidden || self.game_covered;
+        if self.unseen.release_now(unseen) {
+            log::info!("memory saver: window unseen, letting artwork go");
+            self.backend.art().release_all(ctx);
+            self.evict_stale_pages();
+            crate::lean::return_memory();
+        } else if let Some(due) = self.unseen.due_in() {
+            ctx.request_repaint_after(due);
+        }
     }
 
     /// Spindle: says once when music that played through Soloist moves to

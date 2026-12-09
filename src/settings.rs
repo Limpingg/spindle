@@ -286,6 +286,9 @@ pub struct Settings {
     /// Spindle: song rows offer Add to playlist (a plus) where Spotify has
     /// its Like heart; the heart stays in the row's menu.
     pub row_plus: bool,
+    /// Spindle: the memory saver (src/lean.rs). None follows the computer:
+    /// on with 8 GB of RAM or less.
+    pub memory_saver: Option<bool>,
     pub gapless: bool,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
@@ -535,6 +538,7 @@ impl Default for Settings {
             connect_outputs_open: false,
             recent_playlists: Vec::new(),
             row_plus: true,
+            memory_saver: None,
             gapless: true,
             audio_device: None,
             local_files_folder: None,

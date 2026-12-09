@@ -693,14 +693,82 @@ pub fn picked_menu(
     add_to_playlist_menu(ui, app, songs);
 }
 
+/// Spindle: the rest of Spotify's playlist menu: Add to other playlist
+/// (every song it holds, once its list has loaded), Create playlist and,
+/// outside the sidebar's own menu, Pin playlist.
+fn playlist_menu_extras(ui: &mut MenuUi<'_>, app: &mut App, uri: &str) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let id = uri.rsplit(':').next().unwrap_or_default().to_string();
+    let songs: Vec<PlayableItem> = app
+        .playlist_pages
+        .get(&id)
+        .filter(|page| page.items.is_complete())
+        .map(|page| {
+            page.items
+                .items
+                .iter()
+                .filter_map(crate::api::models::PlaylistItem::playable)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    if !songs.is_empty() {
+        add_to_playlist_menu_labelled(ui, app, &songs, &gettext(locale, "Add to other playlist"));
+    }
+    if menu_item(ui, &palette, Some(Icon::Plus), &gettext(locale, "Create playlist")) {
+        app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
+            name: String::new(),
+            public: false,
+            add_uris: Vec::new(),
+        }));
+    }
+    if !SIDEBAR_MENU.with(std::cell::Cell::get) {
+        let mut pins = app.settings.library_pins();
+        let pinned = pins.iter().any(|held| held == uri);
+        let (icon, label) = if pinned {
+            (Icon::PinOff, gettext(locale, "Unpin playlist"))
+        } else {
+            (Icon::Pin, gettext(locale, "Pin playlist"))
+        };
+        if menu_item(ui, &palette, Some(icon), &label) {
+            if pinned {
+                pins.retain(|held| held != uri);
+            } else {
+                pins.push(uri.to_string());
+            }
+            app.actions.push(Action::ArrangeLibrary {
+                pinned: pins,
+                playlist_order: None,
+            });
+        }
+    }
+}
+
+thread_local! {
+    /// Spindle: set while the sidebar draws a row's menu, which adds its
+    /// own Pin item after the shared ones.
+    pub(crate) static SIDEBAR_MENU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn add_to_playlist_menu(ui: &mut MenuUi<'_>, app: &mut App, items: &[PlayableItem]) {
+    let label = gettext(app.locale, "Add to playlist").to_string();
+    add_to_playlist_menu_labelled(ui, app, items, &label);
+}
+
+fn add_to_playlist_menu_labelled(
+    ui: &mut MenuUi<'_>,
+    app: &mut App,
+    items: &[PlayableItem],
+    label: &str,
+) {
     let query_id = ui.ui().make_persistent_id("add-to-playlist-query");
     let palette = app.palette;
     let opened = menu_submenu_with_field(
         ui,
         &palette,
         Some(Icon::ListPlus),
-        &gettext(app.locale, "Add to playlist"),
+        label,
         |ui| {
             let frame = ui.ctx().cumulative_frame_nr();
             let previous = ui
@@ -1534,6 +1602,29 @@ pub fn context_menu_items(
                     owned: true,
                 }));
         }
+        // Spindle: as in Spotify's menu, the playlist goes private or
+        // public in one click.
+        let public = playlist.public.unwrap_or(false);
+        let (icon, label) = if public {
+            (Icon::Lock, gettext(locale, "Make private"))
+        } else {
+            (Icon::Globe, gettext(locale, "Make public"))
+        };
+        if menu_item(ui, &palette, Some(icon), &label) {
+            app.actions.push(Action::UpdatePlaylist {
+                id: playlist.id.clone(),
+                name: playlist.name.clone(),
+                description: playlist
+                    .description
+                    .clone()
+                    .map(|d| util::strip_html(&d))
+                    .unwrap_or_default(),
+                public: Some(!public),
+            });
+        }
+    }
+    if kind == "playlist" {
+        playlist_menu_extras(ui, app, uri);
     }
     menu_separator(ui, &palette);
     let radio = match kind {

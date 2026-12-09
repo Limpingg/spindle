@@ -9,6 +9,8 @@ pub mod game_mode;
 pub mod hotkeys;
 /// Spindle: pauses the music after a set time or at the end of a song.
 pub mod sleep;
+/// Spindle: the memory saver and letting go of memory while unseen.
+pub mod lean;
 #[cfg(target_os = "linux")]
 pub mod appearance;
 pub mod auth;

@@ -318,6 +318,20 @@ Four reviewers (reliability, features, ease of use, visual) looked at
 Still open: wake from sleep handling (WM_POWERBROADCAST), "Next: <song>"
 tooltip without renaming the button.
 
+0.18.4: Spotify's playlist menu and the memory saver.
+- Playlist menus (`context_menu_items`): Make private / Make public for an
+  owned playlist (`UpdatePlaylist` with `public: Some(..)`), and for any
+  playlist `playlist_menu_extras`: Add to other playlist (every song, once
+  the page has loaded in full), Create playlist, and Pin playlist outside
+  the sidebar (whose own menu adds Pin; `SIDEBAR_MENU` tells them apart).
+  Delete for an owned playlist was already there (checked on the Mac).
+- src/lean.rs: `memory_saver` (None follows the computer: on with 8.5 GB of
+  RAM or less, sysinfo) caps held artwork at 24 MB instead of 64
+  (`images::set_lean`). Whether on or not, a window hidden or behind a
+  fullscreen game for 60 s lets all artwork and stale pages go
+  (`ArtLoader::release_all`) and on macOS calls
+  `malloc_zone_pressure_relief`. Playback rows index 18.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

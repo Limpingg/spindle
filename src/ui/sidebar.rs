@@ -2070,6 +2070,7 @@ fn entry_menu(app: &mut App, response: &egui::Response, entry: &Entry, custom_or
                     .cloned()
             });
         fastframe_ui::Menu::new().show_context(response, |ui| {
+            super::widgets::SIDEBAR_MENU.with(|cell| cell.set(true));
             super::widgets::context_menu_items(
                 ui,
                 app,
@@ -2077,6 +2078,7 @@ fn entry_menu(app: &mut App, response: &egui::Response, entry: &Entry, custom_or
                 &entry.name,
                 owned_playlist.as_ref(),
             );
+            super::widgets::SIDEBAR_MENU.with(|cell| cell.set(false));
             pin_menu(app, ui, entry.ordering_key());
             if custom_order
                 && super::widgets::menu_item(
