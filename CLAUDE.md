@@ -125,8 +125,9 @@ one 128 px picture to shrink.
 - About shows "Spindle is a fork of Spotifast by Carmine Paolino, MIT".
 - `App::next_pass`: progress repaint 1000 ms when the window is unfocused
   (upstream 250 ms always).
-- `theme::spinner`: 15 fps in focus, frozen out of focus (upstream 30 fps
-  whenever visible). Measured on the Mac: a paused app with the library
+- `theme::spinner`: Spotifast's own since 0.18 (fastframe-ui's Progress,
+  10 fps, still in a background window), which covers what Spindle's
+  15 fps version was for. Before, upstream ran 30 fps whenever visible. Measured on the Mac: a paused app with the library
   spinner showing sat at 17 to 20 percent CPU and 5 percent GPU; after the
   change 1.9 percent CPU with the spinner on screen. The top bar spinner
   stays up for minutes whenever Spotify throttles the shared connection, so
@@ -269,6 +270,18 @@ Nick asked for Spotify's own layout:
   use Liked Songs, so the heart by the title is a plus (Icon::CirclePlus,
   "Add to playlist") that opens the playlist picker on every song and
   never likes or unlikes. Song rows and menus keep their own like toggles.
+
+## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
+
+0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's
+controls with fastframe-ui. vendor/eframe was repackaged from f10a393; the
+overdue redraw change in run.rs now calls `run_ui_and_paint(..,
+PassMode::Full)`. Spindle keeps its own pill and soft buttons, shelf
+arrows, setting dividers, row look and active fills; the song table
+(column headers), switches, menus and spinner are Spotifast's new ones.
+Soloist's Audio quality menu (Lossless included) and the format badge in
+the player bar come with 0.18. `autoscroll::show` takes the id salt as its
+second argument, and egui's `Id::new` is deprecated for `Id::unique`.
 
 ## Spotifast 0.15 to 0.17.2 (Spindle 0.17.201, 2026-11-25)
 

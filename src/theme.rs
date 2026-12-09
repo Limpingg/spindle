@@ -1338,32 +1338,29 @@ fn next_beat(due: f64, now: f64, interval: f64) -> f64 {
     }
 }
 
-/// An animated busy indicator paced independently of the graphics driver.
+/// An animated busy indicator: the look's spinner, which steps ten times a
+/// second (`motion::STEPPED_FPS`, fastframe-ui's default for every
+/// indicator without a value). It holds still in a background window and
+/// under reduced motion, and asks for no frames there. It is `size` points
+/// square, as callers lay out its room (fastframe-ui's own sides come in
+/// only four sizes, 12, 14, 16 and 24 points), in the control size nearest
+/// below it.
 pub fn spinner(ui: &mut egui::Ui, size: f32, color: Color32) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    if ui.is_rect_visible(rect) {
-        // Spindle: a spinner redraws the whole window each frame it turns. With
-        // a game in front nobody sees it, so it holds still out of focus, and
-        // in focus it turns at 15 fps instead of 30. The library spinner can
-        // stay up for minutes while Spotify throttles the shared connection.
-        let focused = ui.input(|input| input.viewport().focused.unwrap_or(true));
-        if focused {
-            repaint_after(ui.ctx(), std::time::Duration::from_millis(66));
-        }
-        let radius = size / 2.0 - 2.0;
-        let start = ui.input(|input| input.time) * std::f64::consts::TAU * 1.2;
-        let sweep = 250_f64.to_radians();
-        let points = (0..20)
-            .map(|index| {
-                let angle = start + sweep * f64::from(index) / 19.0;
-                let (sin, cos) = angle.sin_cos();
-                rect.center() + radius * egui::vec2(cos as f32, sin as f32)
-            })
-            .collect();
-        ui.painter()
-            .add(egui::Shape::line(points, Stroke::new(2.0, color)));
-    }
-    response
+    let step = if size < 13.0 {
+        fastframe_ui::Size::XSmall
+    } else if size < 15.0 {
+        fastframe_ui::Size::Small
+    } else if size < 20.0 {
+        fastframe_ui::Size::Medium
+    } else {
+        fastframe_ui::Size::Large
+    };
+    ui.add(
+        fastframe_ui::Progress::new()
+            .color(color)
+            .size(step)
+            .width(size),
+    )
 }
 
 /// Truncated single-line text in a given font and colour.
