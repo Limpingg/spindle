@@ -271,6 +271,34 @@ Nick asked for Spotify's own layout:
   "Add to playlist") that opens the playlist picker on every song and
   never likes or unlikes. Song rows and menus keep their own like toggles.
 
+## Council improvements (0.18.2, 2026-12-09)
+
+Four reviewers (reliability, features, ease of use, visual) looked at
+0.18.1. Built from their picks:
+- src/game_mode.rs: while another app fills the screen (the Windows
+  notification state says fullscreen D3D or busy, or the foreground window
+  covers its monitor) and Spindle is not focused, `sync_power` treats the
+  window as hidden (background budget) and `next_pass` drops the 1 s
+  progress repaint. Looked at every 2 s.
+- src/hotkeys.rs (global-hotkey 0.7, Windows and macOS): Ctrl+Alt+Space,
+  Right, Left, Up, Down for play/pause, skip and volume while a game has
+  the focus. Setting `global_hotkeys` (Playback rows index 16), on by
+  default; a key another app holds is skipped with a log line.
+- http.rs: connect timeout 8 s, TCP keepalive 30 s, pooled connections
+  dropped after 30 s idle, so reads after sleep fail fast.
+- session_search.rs: each searchDesktop attempt gives up after 3 s and
+  ends the session search (the Web API answers, and the backoff starts).
+- Connect panel output list remembers being open (`connect_outputs_open`).
+- Song table: the default order's "#" sort mark is grey, not green.
+- Lyrics: 8 px solid plus 32 px fade at the panel top, first line 24 px
+  down, so a line scrolled under the header never shows a flat cut.
+- Not done: "Next: <song>" as the Next tooltip renamed the button for
+  screen readers (a test guards its name).
+Left for later: plus picker marks and recent playlists first, a plays
+count toward Wrapped indicator, sleep timer, tray now playing line, Enter
+in search plays the top result, a row plus in place of the heart, saved
+search grant refresh race, wake (Resumed) handling.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's
