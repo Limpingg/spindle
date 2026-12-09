@@ -1215,6 +1215,7 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
 
 fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) {
     let Some(stream) = now.and_then(|now| app.soloist_stream(&now.uri)) else {
+        history_badge(app, ui, now, transport_right);
         return;
     };
     let palette = app.palette;
@@ -1244,6 +1245,41 @@ fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transpor
         app.locale,
         stream,
         app.settings.soloist_normalize,
+    ));
+}
+
+/// Spindle: plays through the built-in player never reach Spotify's
+/// Recently played, On Repeat or Wrapped (checked 2026-11-24), so while it
+/// plays here a quiet badge says so; Soloist is Spotify's own player.
+fn history_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) {
+    if !now.is_some_and(|now| now.local && now.playing) {
+        return;
+    }
+    let palette = app.palette;
+    let locale = app.locale;
+    let colour = palette.dim;
+    let label = gettext(locale, "Not in history");
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), theme::semibold(12.0), colour);
+    let padding = vec2(6.0, 2.0);
+    let size = galley.size() + padding * 2.0;
+    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - size.x;
+    if left - transport_right < TRANSPORT_GAP {
+        return;
+    }
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter();
+    painter.rect_stroke(
+        rect,
+        4.0,
+        egui::Stroke::new(1.0, colour),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(rect.min + padding, galley, colour);
+    response.on_hover_text(gettext(
+        locale,
+        "Songs played through Spindle's built-in player don't reach Spotify's Recently played, On Repeat or Wrapped. Turn on Spotify Soloist in Settings to play through Spotify's own player.",
     ));
 }
 

@@ -139,6 +139,46 @@ fn recent(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+/// Spindle: what the Top result's play button plays for `query`, for Enter
+/// in the search field: the matching artist, else the first song, album,
+/// playlist or podcast, as the page picks them.
+pub(crate) fn top_result_play(query: &str, results: &SearchResults) -> Option<Action> {
+    let query = query.to_lowercase();
+    let artist = results
+        .artists
+        .as_ref()
+        .and_then(|page| page.items.first())
+        .filter(|artist| {
+            artist.name.to_lowercase() == query
+                || results.tracks.as_ref().is_none_or(|t| t.items.is_empty())
+        })
+        .map(|artist| artist.uri.clone());
+    let track = || {
+        results
+            .tracks
+            .as_ref()
+            .and_then(|page| page.items.first())
+            .map(|track| track.uri.clone())
+    };
+    let uri = artist
+        .or_else(track)
+        .or_else(|| results.albums.as_ref().and_then(|p| p.items.first()).map(|a| a.uri.clone()))
+        .or_else(|| results.playlists.as_ref().and_then(|p| p.items.first()).map(|p| p.uri.clone()))
+        .or_else(|| results.shows.as_ref().and_then(|p| p.items.first()).map(|s| s.uri.clone()))?;
+    Some(if uri.starts_with("spotify:track:") {
+        Action::PlayUris {
+            uris: vec![uri],
+            index: 0,
+        }
+    } else {
+        Action::PlayContext {
+            uri,
+            offset_uri: None,
+            offset_index: None,
+        }
+    })
+}
+
 fn all(app: &mut App, ui: &mut egui::Ui, results: &SearchResults) {
     let palette = app.palette;
     let locale = app.locale;

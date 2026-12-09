@@ -65,17 +65,15 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
         let mut close = false;
         let mut save = false;
+        let title = gettext(app.locale, "Queue");
+        let close_label = gettext(app.locale, "Close");
+        let locale = app.locale;
         egui::Sides::new().shrink_left().show(
             ui,
             |ui| {
                 // Spindle: a bold title, as the Lyrics and Connect panels
                 // have; the tabs sit on their own row under it.
-                theme::text(
-                    ui,
-                    gettext(app.locale, "Queue"),
-                    theme::bold(18.0),
-                    palette.text,
-                );
+                theme::text(ui, title, theme::bold(18.0), palette.text);
             },
             |ui| {
                 close = theme::icon_button(
@@ -84,10 +82,11 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                     18.0,
                     palette.secondary,
                     palette.text,
-                    &gettext(app.locale, "Close"),
+                    &close_label,
                 )
                 .clicked();
-                save = save_button(ui, &palette, offer_save, app.locale);
+                save = save_button(ui, &palette, offer_save, locale);
+                sleep_button(app, ui);
             },
         );
         ui.add_space(10.0);
@@ -313,6 +312,46 @@ fn save_button(
             &gettext(locale, "Save as a playlist"),
         )
         .clicked()
+}
+
+/// Spindle: the sleep timer's moon. Green while a timer runs; its menu
+/// sets one or turns it off.
+fn sleep_button(app: &mut App, ui: &mut egui::Ui) {
+    use crate::sleep::{CHOICES, SleepTimer};
+    let palette = app.palette;
+    let locale = app.locale;
+    let tooltip = match &app.sleep {
+        None => gettext(locale, "Sleep timer").to_string(),
+        Some(SleepTimer::AfterSong(_)) => gettext(locale, "Pauses when this song ends").to_string(),
+        Some(timer) => gettext(locale, "Pauses in {minutes} min").replace(
+            "{minutes}",
+            &timer.minutes_left().unwrap_or(0).to_string(),
+        ),
+    };
+    let color = if app.sleep.is_some() {
+        palette.accent
+    } else {
+        palette.secondary
+    };
+    let response = theme::icon_button(ui, Icon::Moon, 17.0, color, palette.text, &tooltip);
+    fastframe_ui::Menu::new().show(&response, |ui| {
+        for minutes in CHOICES {
+            let label = gettext(locale, "{minutes} minutes").replace("{minutes}", &minutes.to_string());
+            if super::widgets::menu_item(ui, &palette, None, &label) {
+                app.sleep = Some(SleepTimer::in_minutes(minutes));
+            }
+        }
+        if let Some(now) = app.now_playing()
+            && super::widgets::menu_item(ui, &palette, None, &gettext(locale, "End of this song"))
+        {
+            app.sleep = Some(SleepTimer::AfterSong(now.uri));
+        }
+        if app.sleep.is_some()
+            && super::widgets::menu_item(ui, &palette, Some(Icon::X), &gettext(locale, "Turn off timer"))
+        {
+            app.sleep = None;
+        }
+    });
 }
 
 /// Clears manual rows from the active local queue.

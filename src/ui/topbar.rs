@@ -490,7 +490,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                 let query = app.search.query.clone();
-                app.actions.push(Action::Search(query));
+                // Spindle: with this query's results on screen, Enter plays
+                // the Top result, so a song starts in one motion.
+                let play = (app.search.committed == query && matches!(app.page(), Page::Search))
+                    .then(|| app.search.results.get())
+                    .flatten()
+                    .and_then(|results| super::search::top_result_play(&query, results));
+                match play {
+                    Some(play) => app.actions.push(play),
+                    None => app.actions.push(Action::Search(query)),
+                }
             }
             if response.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
                 response.surrender_focus();

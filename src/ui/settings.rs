@@ -856,6 +856,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             gettext(locale, crate::hotkeys::DESCRIPTION),
         )
         .when(cfg!(any(windows, target_os = "macos"))),
+        // Spindle: index 17.
+        RowText::new(
+            gettext(locale, "Add to playlist on song rows"),
+            gettext(
+                locale,
+                "A plus on each song row opens your playlists. Off shows Spotify's Like heart instead.",
+            ),
+        ),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
         playback_rows[index].available &= built_in;
@@ -1103,6 +1111,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 if widgets::switch(ui, &palette, &label, &mut app.settings.global_hotkeys)
                     .changed()
                 {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[17], |ui| {
+                let label = gettext(locale, "Add to playlist on song rows");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.row_plus).changed() {
                     changed = true;
                 }
             });

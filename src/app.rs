@@ -484,6 +484,8 @@ pub struct App {
     autostart_sent: Vec<crate::backend::AutostartRequest>,
     /// Whether the tray menu last offered Pause rather than Play.
     tray_playing: bool,
+    /// Spindle: what the tray's top line and add item show now.
+    tray_song: Option<(String, Option<String>)>,
     /// The system's power and session state.
     power: crate::power::Power,
     /// Whether the system's word on reaching the internet goes to the
@@ -1004,6 +1006,14 @@ pub struct App {
     game_covered: bool,
     /// Spindle: Ctrl+Alt keys that work while a game has the focus.
     hotkeys: crate::hotkeys::Hotkeys,
+    /// Spindle: when the music pauses by itself, if set.
+    pub sleep: Option<crate::sleep::SleepTimer>,
+    /// Spindle: whether Soloist played on the last pass, to notice a fall
+    /// back to the built-in player.
+    was_on_soloist: bool,
+    /// Spindle: the song a row's plus opened the playlist picker for, and
+    /// where the picker sits.
+    pub row_picker: Option<(PlayableItem, egui::Pos2)>,
     /// Coming back to the window asked for the tree, and it has not been
     /// read since.
     rootlist_wanted: bool,
@@ -1072,6 +1082,10 @@ const TRAY_PLAY_PAUSE: &str = "play-pause";
 const TRAY_NEXT: &str = "next";
 const TRAY_PREVIOUS: &str = "previous";
 const TRAY_QUIT: &str = "quit";
+/// Spindle: the song playing, greyed out, at the top of the tray menu.
+const TRAY_NOW: &str = "now-playing";
+/// Spindle: adds the playing song to the playlist used last.
+const TRAY_ADD_LAST: &str = "add-to-last";
 
 /// What the shell around `eframe::run_native` does with the app between
 /// windows.
@@ -1219,12 +1233,15 @@ fn tray_config() -> fastframe_tray::Config {
         template_icon: Some(util::tray_template_rgba),
         themed_icon: true,
         menu: vec![
+            MenuItem::action(TRAY_NOW, "Nothing playing"),
+            MenuItem::Separator,
             MenuItem::action(TRAY_SHOW, "Show or hide Spindle"),
             MenuItem::action(TRAY_MAIN_WINDOW, "Open main window"),
             MenuItem::Separator,
             MenuItem::action(TRAY_PLAY_PAUSE, play_pause_label(false)),
             MenuItem::action(TRAY_NEXT, "Next"),
             MenuItem::action(TRAY_PREVIOUS, "Previous"),
+            MenuItem::action(TRAY_ADD_LAST, "Add to last playlist"),
             MenuItem::Separator,
             MenuItem::action(TRAY_QUIT, "Quit"),
         ],
@@ -1373,6 +1390,7 @@ impl App {
             #[cfg(test)]
             autostart_sent: Vec::new(),
             tray_playing: false,
+            tray_song: None,
             power,
             follows_reachability: cfg!(target_os = "macos"),
             reachable: true,
@@ -1663,6 +1681,9 @@ impl App {
             game_mode: crate::game_mode::GameMode::default(),
             game_covered: false,
             hotkeys: crate::hotkeys::Hotkeys::default(),
+            sleep: None,
+            was_on_soloist: false,
+            row_picker: None,
             rootlist_wanted: false,
             editable_by_grant: std::collections::BTreeSet::new(),
             pending_link: None,
@@ -6117,6 +6138,41 @@ impl App {
         self.hotkeys.set(self.settings.global_hotkeys, ctx);
         let pressed = self.hotkeys.pressed();
         self.actions.extend(pressed);
+        self.handle_sleep(ctx);
+        self.note_soloist_fallback();
+    }
+
+    /// Spindle: says once when music that played through Soloist moves to
+    /// the built-in player, whose plays do not reach Spotify's history.
+    fn note_soloist_fallback(&mut self) {
+        let on_soloist = self.targets_own_soloist();
+        if self.was_on_soloist
+            && !on_soloist
+            && self.now_playing().is_some_and(|now| now.local && now.playing)
+        {
+            self.toast(crate::i18n::gettext(
+                self.locale,
+                "Soloist stopped: playing with the built-in player, which Spotify doesn't count in your history",
+            ));
+        }
+        self.was_on_soloist = on_soloist;
+    }
+
+    /// Spindle: pauses the music when the sleep timer is due.
+    fn handle_sleep(&mut self, ctx: &egui::Context) {
+        let Some(timer) = &self.sleep else {
+            return;
+        };
+        let now = self.now_playing();
+        if timer.due(now.as_ref().map(|now| now.uri.as_str())) {
+            if now.is_some_and(|now| now.playing) {
+                self.actions.push(Action::TogglePlay);
+            }
+            self.sleep = None;
+            self.toast(crate::i18n::gettext(self.locale, "Sleep timer: paused"));
+        } else {
+            ctx.request_repaint_after(timer.next_look());
+        }
     }
 
     fn handle_tray(&mut self) {
@@ -6150,6 +6206,19 @@ impl App {
                 Event::Menu(TRAY_NEXT) => Action::Next,
                 Event::Menu(TRAY_PREVIOUS) => Action::Previous,
                 Event::Menu(TRAY_QUIT) => Action::Quit,
+                Event::Menu(TRAY_ADD_LAST) => {
+                    let Some((id, name)) = self.last_playlist() else {
+                        continue;
+                    };
+                    let Some(item) = self.now_playing_item() else {
+                        continue;
+                    };
+                    Action::AddToPlaylist {
+                        playlist_id: id,
+                        playlist_name: name,
+                        items: vec![item],
+                    }
+                }
                 Event::Menu(_) | _ => continue,
             };
             self.actions.push(action);
@@ -6491,6 +6560,32 @@ impl App {
         {
             self.tray_playing = playing;
             tray.set_label(TRAY_PLAY_PAUSE, play_pause_label(playing));
+        }
+        // Spindle: the tray names the song and the playlist its add item
+        // files it in, changed only when either does.
+        let song = self.now_playing().map(|now| {
+            if now.subtitle.is_empty() {
+                now.title
+            } else {
+                format!("{}, {}", now.title, now.subtitle)
+            }
+        });
+        let last = self.last_playlist().map(|(_, name)| name);
+        let wanted = song.map(|song| (song, last));
+        if let Some(tray) = &mut self.tray
+            && self.tray_song != wanted
+        {
+            let (label, add) = match &wanted {
+                Some((song, last)) => (song.clone(), last.clone()),
+                None => ("Nothing playing".to_string(), None),
+            };
+            tray.set_label(TRAY_NOW, label);
+            tray.set_enabled(TRAY_NOW, false);
+            tray.set_visible(TRAY_ADD_LAST, add.is_some());
+            if let Some(name) = add {
+                tray.set_label(TRAY_ADD_LAST, format!("Add to {name}"));
+            }
+            self.tray_song = wanted;
         }
         if let Some(tray) = &mut self.tray {
             // Changes the item only when the setting did.
@@ -15534,6 +15629,15 @@ impl App {
     }
 
     /// The library's playlists that take songs, as id and name pairs.
+    /// Spindle: the playlist a song was added to last, if it can still be
+    /// edited.
+    pub fn last_playlist(&self) -> Option<(String, String)> {
+        let id = self.settings.recent_playlists.first()?;
+        self.editable_playlists()
+            .into_iter()
+            .find(|(other, _)| other == id)
+    }
+
     pub fn editable_playlists(&self) -> Vec<(String, String)> {
         if self.user_id().is_none() {
             return Vec::new();
@@ -17638,6 +17742,8 @@ mod tests {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let mut app = test_app("autoscroll-row-controls");
+            // Spindle: the rows' Like heart shows with the row plus off.
+            app.settings.row_plus = false;
             app.attach(&ctx);
             crate::demo::populate(&mut app);
             app.settings.middle_click_autoscroll = true;

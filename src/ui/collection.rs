@@ -1485,7 +1485,12 @@ impl fastframe_ui::TableDelegate for SongRows<'_, '_> {
                     Some(sort) if sort.column == SortColumn::Index => Some(sort.ascending),
                     Some(_) => None,
                 };
-                let color = if ascending.is_some() {
+                // Spindle: only an order the listener chose is green; the
+                // list's own order keeps its arrow in grey.
+                let chosen = sort.is_some_and(|sort| {
+                    sort.column == SortColumn::Index && !sort.ascending
+                });
+                let color = if chosen {
                     palette.accent
                 } else {
                     palette.secondary

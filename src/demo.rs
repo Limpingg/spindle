@@ -6354,7 +6354,9 @@ mod tests {
                 .iter()
                 .any(|(_, node)| node.value() == Some("night"))
         );
-        accessible_node(&tree, "Late night focus", Role::Button);
+        // Spindle: the song is already in Late night focus, so its row
+        // carries a check (a click takes the song out again).
+        accessible_node(&tree, "Late night focus", Role::CheckBox);
         assert!(
             !tree
                 .nodes
@@ -13713,6 +13715,9 @@ mod tests {
         for theme in ["dark", "light"] {
             for (place, label, pick) in targets {
                 let (ctx, mut app) = accessible_app(&format!("saved-hover-{theme}"));
+                // Spindle: song rows show their Like heart only with the
+                // row plus turned off.
+                app.settings.row_plus = false;
                 app.open(Page::Album("alb0".into()));
                 app.settings.theme = if theme == "light" {
                     crate::settings::ThemeChoice::Light

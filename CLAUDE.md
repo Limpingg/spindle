@@ -294,10 +294,29 @@ Four reviewers (reliability, features, ease of use, visual) looked at
   down, so a line scrolled under the header never shows a flat cut.
 - Not done: "Next: <song>" as the Next tooltip renamed the button for
   screen readers (a test guards its name).
-Left for later: plus picker marks and recent playlists first, a plays
-count toward Wrapped indicator, sleep timer, tray now playing line, Enter
-in search plays the top result, a row plus in place of the heart, saved
-search grant refresh race, wake (Resumed) handling.
+
+0.18.3 (same day) built the rest of the list:
+- Playlist picker (one song, no checks): playlists that already hold the
+  song carry a check and a click takes it out (`UpdatePlaylists` remove);
+  `settings.recent_playlists` (5, newest first) leads the list. Tests
+  expect "Late night focus" as a CheckBox in the picker for that reason.
+- Song rows: `settings.row_plus` (on, Playback rows index 17) swaps the
+  Like heart for a plus that opens `widgets::row_picker`, an Area at the
+  row drawn after the dialogs. Tests that look for row hearts set it off.
+- src/sleep.rs and the moon in the Queue header: 15/30/45/60 minutes or
+  end of this song; `handle_sleep` pauses and toasts.
+- Player bar: "Not in history" badge while the built-in player plays here
+  (its plays never reach Recently played, checked 2026-11-24); a toast
+  when Soloist playback falls back to the built-in player.
+- Tray: a greyed now playing line on top and "Add to <last playlist>".
+- Enter in the search field plays the Top result (`search::top_result_play`)
+  when that query's results are on screen.
+- Search grant refresh runs on its own task behind a mutex, and a refused
+  refresh retries once if the file holds a newer token.
+- The # column's default ascending mark is grey; only a chosen order is
+  green.
+Still open: wake from sleep handling (WM_POWERBROADCAST), "Next: <song>"
+tooltip without renaming the button.
 
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 

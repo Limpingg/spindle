@@ -280,6 +280,12 @@ pub struct Settings {
     /// Spindle: the Connect panel's output list stays open once opened,
     /// so switching a GoXLR channel is one click.
     pub connect_outputs_open: bool,
+    /// Spindle: the playlists songs were last added to, newest first (at
+    /// most five), which lead the add to playlist menus.
+    pub recent_playlists: Vec<String>,
+    /// Spindle: song rows offer Add to playlist (a plus) where Spotify has
+    /// its Like heart; the heart stays in the row's menu.
+    pub row_plus: bool,
     pub gapless: bool,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
@@ -527,6 +533,8 @@ impl Default for Settings {
             autoplay: true,
             global_hotkeys: true,
             connect_outputs_open: false,
+            recent_playlists: Vec::new(),
+            row_plus: true,
             gapless: true,
             audio_device: None,
             local_files_folder: None,

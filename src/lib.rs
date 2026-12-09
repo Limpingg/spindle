@@ -7,6 +7,8 @@ pub mod app;
 pub mod game_mode;
 /// Spindle: Ctrl+Alt playback keys that work while a game has the focus.
 pub mod hotkeys;
+/// Spindle: pauses the music after a set time or at the end of a song.
+pub mod sleep;
 #[cfg(target_os = "linux")]
 pub mod appearance;
 pub mod auth;

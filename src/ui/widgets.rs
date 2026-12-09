@@ -829,7 +829,25 @@ pub(crate) fn playlist_picker(
     let width = ui.available_width();
     let field_id = ui.make_persistent_id("playlist-filter");
     let highlight_id = ui.make_persistent_id("playlist-highlight");
-    let playlists = app.editable_playlists();
+    let mut playlists = app.editable_playlists();
+    // Spindle: the playlists used last lead the list, newest first.
+    if checks.is_none() {
+        let recent = &app.settings.recent_playlists;
+        playlists.sort_by_key(|(id, _)| recent.iter().position(|r| r == id).unwrap_or(usize::MAX));
+    }
+    // Spindle: for one song, the playlists that already hold it, so the
+    // list shows a check there and a click takes the song out again.
+    let holding: std::collections::HashSet<String> = match items {
+        [item] if checks.is_none() => playlists
+            .iter()
+            .filter(|(id, _)| {
+                app.local_playlist_duplicates(id, std::slice::from_ref(item))
+                    .is_some_and(|found| !found.is_empty())
+            })
+            .map(|(id, _)| id.clone())
+            .collect(),
+        _ => Default::default(),
+    };
     let matching = |query: &str| {
         let needle = query.trim().to_lowercase();
         playlists
@@ -910,11 +928,7 @@ pub(crate) fn playlist_picker(
         if let Some(checks) = checks.as_deref_mut() {
             checks.toggle(id);
         } else {
-            app.actions.push(Action::AddToPlaylist {
-                playlist_id: id.clone(),
-                playlist_name: name.clone(),
-                items: items.to_vec(),
-            });
+            pick_playlist(app, items, id, name, holding.contains(id.as_str()));
             ui.close();
         }
     }
@@ -983,7 +997,10 @@ pub(crate) fn playlist_picker(
                         },
                         name,
                         chosen,
-                        checks.as_deref().map(|checks| checks.mark(id)),
+                        checks
+                            .as_deref()
+                            .map(|checks| checks.mark(id))
+                            .or(holding.contains(id.as_str()).then_some(Mark::Checked)),
                     );
                     if chosen && moved {
                         row.scroll_to_me(None);
@@ -992,11 +1009,7 @@ pub(crate) fn playlist_picker(
                         if let Some(checks) = checks.as_deref_mut() {
                             checks.toggle(id);
                         } else {
-                            app.actions.push(Action::AddToPlaylist {
-                                playlist_id: id.clone(),
-                                playlist_name: name.clone(),
-                                items: items.to_vec(),
-                            });
+                            pick_playlist(app, items, id, name, holding.contains(id.as_str()));
                         }
                     }
                 });
@@ -1004,6 +1017,66 @@ pub(crate) fn playlist_picker(
         },
     );
     field
+}
+
+/// Spindle: the playlist picker a song row's plus opened, beside the row.
+/// A pick, Escape or a click elsewhere closes it.
+pub(crate) fn row_picker(app: &mut App, ctx: &egui::Context) {
+    let Some((item, at)) = app.row_picker.clone() else {
+        return;
+    };
+    let palette = app.palette;
+    let query_id = egui::Id::unique("row-picker-query");
+    let before = app.actions.len();
+    let area = egui::Area::new(egui::Id::unique("row-picker"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .constrain(true)
+        .show(ctx, |ui| {
+            menu_frame(&palette).show(ui, |ui| {
+                let stored = ui.data(|data| data.get_temp::<String>(query_id));
+                let fresh = stored.is_none();
+                let mut query = stored.unwrap_or_default();
+                let field = playlist_picker(ui, app, std::slice::from_ref(&item), &mut query, None);
+                if fresh {
+                    field.request_focus();
+                }
+                ui.data_mut(|data| data.insert_temp(query_id, query));
+            });
+        });
+    // The click that opened it registers on release, so a press outside
+    // is always a later one.
+    let pressed_outside = ctx.input(|input| input.pointer.any_pressed())
+        && !area.response.contains_pointer();
+    let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+    let picked = app.actions.len() > before;
+    if picked || escape || pressed_outside {
+        app.row_picker = None;
+        ctx.data_mut(|data| data.remove::<String>(query_id));
+    }
+}
+
+/// Spindle: a playlist picked in the add menu. One that already holds the
+/// song gives it up; any other takes the songs. Either way it becomes the
+/// most recently used.
+fn pick_playlist(app: &mut App, items: &[PlayableItem], id: &str, name: &str, holds: bool) {
+    match items {
+        [item] if holds => app.actions.push(Action::UpdatePlaylists {
+            item: Box::new(item.clone()),
+            add: Vec::new(),
+            remove: vec![id.to_string()],
+        }),
+        _ => app.actions.push(Action::AddToPlaylist {
+            playlist_id: id.to_string(),
+            playlist_name: name.to_string(),
+            items: items.to_vec(),
+        }),
+    }
+    let recent = &mut app.settings.recent_playlists;
+    recent.retain(|other| other != id);
+    recent.insert(0, id.to_string());
+    recent.truncate(5);
+    app.mark_settings_dirty();
 }
 
 /// A playlist in the picker, with its cover. A row with a `mark` shows a
@@ -2425,6 +2498,27 @@ pub(crate) fn heart_cell(
     if !row.item.is_track() {
         return;
     }
+    if app.settings.row_plus {
+        let hidden = !look.hovered && !ui.memory(|memory| memory.has_focus(id));
+        let palette = app.palette;
+        let name = row_button_name(app.locale, "Add to playlist");
+        if theme::icon_button_in_cell(
+            ui,
+            id,
+            heart_rect,
+            Icon::CirclePlus,
+            16.0,
+            palette.secondary,
+            palette.text,
+            hidden,
+            &name,
+        )
+        .clicked()
+        {
+            app.row_picker = Some((row.item.clone(), heart_rect.left_bottom()));
+        }
+        return;
+    }
     let saved = app.is_saved(row.item.uri());
     let hidden = heart_hidden(ui, look, saved, id);
     let (icon, color, hover, tooltip) = heart_look(app, saved);
@@ -2450,6 +2544,27 @@ pub(crate) fn heart_button_at(
     look: &RowLook,
 ) {
     if !row.item.is_track() {
+        return;
+    }
+    if app.settings.row_plus {
+        let hidden = !look.hovered && !ui.memory(|memory| memory.has_focus(id));
+        let palette = app.palette;
+        let name = row_button_name(app.locale, "Add to playlist");
+        if theme::icon_button_at(
+            ui,
+            id,
+            rect,
+            Icon::CirclePlus,
+            16.0,
+            palette.secondary,
+            palette.text,
+            hidden,
+            &name,
+        )
+        .clicked()
+        {
+            app.row_picker = Some((row.item.clone(), rect.left_bottom()));
+        }
         return;
     }
     let saved = app.is_saved(row.item.uri());

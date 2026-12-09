@@ -64,12 +64,36 @@ pub fn forget_grant(state: &std::path::Path) {
 /// An access token from the saved grant, refreshed when it is near expiry;
 /// `None` without a grant or when Spotify will not refresh it.
 async fn grant_token(state: &std::path::Path, http: &reqwest::Client) -> Option<String> {
-    if let Ok(access) = ACCESS.lock()
-        && let Some((token, until)) = access.as_ref()
-        && *until > std::time::Instant::now()
-    {
-        return Some(token.clone());
+    if let Some(token) = cached_access() {
+        return Some(token);
     }
+    // Spindle: each keystroke cancels the search before it, which once cut
+    // a refresh short after Spotify had rotated the refresh token but
+    // before the new one was saved; the next refresh was then refused and
+    // the grant thrown away. The refresh now runs on its own task, one at
+    // a time, so a cancelled search never interrupts it.
+    static REFRESHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let state = state.to_path_buf();
+    let http = http.clone();
+    tokio::spawn(async move {
+        let _one = REFRESHING.lock().await;
+        if let Some(token) = cached_access() {
+            return Some(token);
+        }
+        refresh_grant(&state, &http).await
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+fn cached_access() -> Option<String> {
+    let access = ACCESS.lock().ok()?;
+    let (token, until) = access.as_ref()?;
+    (*until > std::time::Instant::now()).then(|| token.clone())
+}
+
+async fn refresh_grant(state: &std::path::Path, http: &reqwest::Client) -> Option<String> {
     let bytes = std::fs::read(state.join(GRANT_FILE)).ok()?;
     let saved: SavedGrant = serde_json::from_slice(&bytes).ok()?;
     match crate::auth::refresh(http, crate::auth::PLAYBACK_CLIENT_ID, &saved.refresh_token).await {
@@ -92,6 +116,15 @@ async fn grant_token(state: &std::path::Path, http: &reqwest::Client) -> Option<
             Some(response.access_token)
         }
         Err(crate::auth::TokenEndpointError::Rejected { detail, .. }) => {
+            // Another copy may have saved a newer token meanwhile.
+            let newer = std::fs::read(state.join(GRANT_FILE))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<SavedGrant>(&bytes).ok())
+                .is_some_and(|now| now.refresh_token != saved.refresh_token);
+            if newer {
+                log::info!("the search grant changed while refreshing; trying the new one");
+                return Box::pin(refresh_grant(state, http)).await;
+            }
             log::warn!("Spotify would not refresh the search grant: {detail}");
             forget_grant(state);
             None
