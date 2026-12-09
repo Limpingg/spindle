@@ -269,7 +269,7 @@ fn output_picker(app: &mut App, ui: &mut egui::Ui) {
         .map(|saved| saved_output_name(saved, listed).to_string());
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.as_ref()));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref()));
     if response.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(6), palette.surface_hover);
@@ -364,7 +364,7 @@ fn output_choices(app: &mut App, ui: &mut egui::Ui) {
                 .min_scrolled_height(height)
                 .show(ui, |ui| {
                     for (choice, name, selected) in choices {
-                        if super::widgets::menu_item(
+                        if super::widgets::picker_item(
                             ui,
                             &palette,
                             Some(if selected { Icon::Check } else { Icon::Speaker }),
@@ -498,7 +498,7 @@ fn device_row(
         vec2(ui.available_width(), 52.0),
         Sense::click(),
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
     if response.hovered() {
         ui.painter().rect_filled(
             rect,
@@ -579,7 +579,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     let fit = super::yielding_panel(
-        ui.ctx(),
+        ui,
         "connect-panel",
         theme::SIDE_PANEL_MIN_WIDTH..=560.0,
         app.settings.queue_width,
@@ -702,7 +702,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     });
     let width = response.response.rect.width();
     if (width - app.settings.queue_width).abs() > 1.0
-        && super::panel_width_chosen(ui.ctx(), "connect-panel", &fit)
+        && super::panel_width_chosen(ui, "connect-panel", &fit)
     {
         app.settings.queue_width = width;
         app.actions.push(Action::SettingsChanged);
@@ -816,7 +816,7 @@ fn current_card(
                 );
                 let label = gettext(locale, "Audio output");
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.as_ref())
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref())
                 });
                 let response = response
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -855,7 +855,7 @@ fn current_card(
                     match super::widgets::thin_slider(
                         ui,
                         &palette,
-                        egui::Id::new("connect-volume-slider"),
+                        egui::Id::unique("connect-volume-slider"),
                         &gettext(locale, "Volume (%)"),
                         shown as f32 / 100.0,
                         width,

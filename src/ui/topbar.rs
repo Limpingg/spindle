@@ -82,7 +82,7 @@ fn home_button(ui: &mut egui::Ui, palette: &Palette, active: bool, hint: &str) -
 }
 
 fn lead_id() -> egui::Id {
-    egui::Id::new("topbar-lead")
+    egui::Id::unique("topbar-lead")
 }
 
 /// The narrowest the bar, and so the page under it, can be before its
@@ -162,7 +162,7 @@ fn badge(
     // Collapsed to its icon the badge has no text on screen, so its label
     // reaches a screen reader as the widget's name.
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), galley.text())
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), galley.text())
     });
     ui.painter().rect_filled(
         rect,
@@ -203,7 +203,7 @@ fn nav_button(
             Sense::hover()
         },
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, tooltip));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));
     if ui.is_rect_visible(rect) {
         // Spindle: raised like the Home button, not sunk into the pane.
         // Spindle: one circle on every page, so Home and the pages with a
@@ -421,7 +421,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             {
                 app.actions.push(Action::Open(Page::Home));
             }
-            let id = egui::Id::new("global-search");
+            let id = egui::Id::unique("global-search");
             // Spindle: away from Search the field shows empty, as in
             // Spotify, so an old query does not sit over Home or Settings.
             // The query is kept for the way back; typing here starts anew.
@@ -518,11 +518,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     name.as_str().into()
                 };
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(
-                        egui::WidgetType::Button,
-                        ui.is_enabled(),
-                        &account_label,
-                    )
+                    egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &account_label)
                 });
                 if ui.is_rect_visible(rect) {
                     let fill = if response.hovered() || response.has_focus() {
@@ -563,11 +559,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 theme::focus_ring(ui, &response);
                 let response = response.on_hover_text(&name);
-                egui::Popup::menu(&response)
-                    .frame(super::widgets::menu_frame(&palette))
-                    .align(egui::RectAlign::BOTTOM_END)
-                    .show(|ui| {
-                        ui.set_width(200.0);
+                fastframe_ui::Menu::new()
+                    .min_width(200.0)
+                    .max_width(200.0)
+                    .placement(fastframe_ui::PopoverPlacement::BottomEnd)
+                    .show(&response, |menu| {
+                        let ui = menu.ui();
                         ui.add_space(4.0);
                         // The plan sits right under the name, as one block:
                         // a row of its own each would put a control's height
@@ -589,6 +586,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 }
                             });
                         });
+                        let ui = menu;
                         super::widgets::menu_separator(ui, &palette);
                         if super::widgets::menu_item(
                             ui,

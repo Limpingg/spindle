@@ -5,7 +5,7 @@
 //! consistent.
 
 use crate::i18n::{Locale, gettext};
-use egui::{Color32, CornerRadius, Response, Sense, Stroke, Vec2};
+use egui::{Color32, CornerRadius, Rect, Response, Sense, Stroke, Vec2};
 use std::borrow::Cow;
 
 /// A palette file from the themes directory.
@@ -134,6 +134,27 @@ impl Palette {
         } else {
             Color32::from_rgb(0xf4, 0xf6, 0xf8)
         }
+    }
+
+    /// The hover fill of a disc filled with `text`, such as the play button.
+    /// On a dark palette it is `text` a quarter brighter in linear light,
+    /// capped at full brightness: the built-in dark text becomes white, and a
+    /// theme's own text colour stays its colour (#1426). On a light palette
+    /// it is `text` itself.
+    pub fn text_hover(&self) -> Color32 {
+        if !self.dark {
+            return self.text;
+        }
+        // Premultiplied, so full brightness is the text's own alpha.
+        let text = egui::Rgba::from(self.text);
+        let brighter = |channel: f32| (channel * 1.25).min(text.a());
+        egui::Rgba::from_rgba_premultiplied(
+            brighter(text.r()),
+            brighter(text.g()),
+            brighter(text.b()),
+            text.a(),
+        )
+        .into()
     }
 
     /// A colour derived from album art, softened so it can sit behind text.
@@ -468,6 +489,7 @@ pub fn apply(ctx: &egui::Context, palette: &Palette) {
     let mut style = (*ctx.global_style()).clone();
     apply_to_style(&mut style, palette);
     ctx.set_global_style(style);
+    crate::look::apply(ctx, palette);
 }
 
 /// Applies a palette to this view and children without changing global style.
@@ -492,7 +514,7 @@ fn apply_to_style(style: &mut egui::Style, palette: &Palette) {
     visuals.window_fill = palette.overlay;
     visuals.extreme_bg_color = palette.surface;
     visuals.faint_bg_color = palette.surface;
-    visuals.code_bg_color = palette.surface;
+    visuals.code.bg_color = palette.surface;
     visuals.override_text_color = Some(palette.text);
     visuals.weak_text_color = Some(palette.secondary);
     visuals.hyperlink_color = palette.text;
@@ -538,7 +560,8 @@ fn apply_to_style(style: &mut egui::Style, palette: &Palette) {
     visuals.widgets.open.bg_fill = palette.surface_hover;
     visuals.widgets.open.weak_bg_fill = palette.surface_hover;
     visuals.text_cursor.stroke = Stroke::new(2.0, palette.accent);
-    visuals.striped = false;
+    visuals.grid.striped = false;
+    visuals.table.striped = false;
     visuals.slider_trailing_fill = true;
     visuals.handle_shape = egui::style::HandleShape::Circle;
 
@@ -592,7 +615,10 @@ fn apply_to_style(style: &mut egui::Style, palette: &Palette) {
 /// renders text.
 fn install_fonts(ctx: &egui::Context) {
     let emoji = egui::FontData::from_static(include_bytes!("../assets/fonts/NotoEmoji.ttf"));
+    // fastframe after eef4014 draws the platform's face by default;
+    // Spindle keeps Inter.
     let mut fonts = fastframe_fonts::FontSetup::default()
+        .primary(fastframe_fonts::Primary::Inter)
         .companion("noto_emoji", std::sync::Arc::new(emoji))
         .definitions();
     text_rendering().apply_to(&mut fonts);
@@ -737,7 +763,10 @@ pub fn focus_ring(ui: &egui::Ui, response: &Response) {
 /// centered layout to the box's top edge and the glyph lands off-center.
 pub const ICON_BUTTON_PAD: f32 = 12.0;
 
-/// A frameless icon control whose colour lifts on hover.
+/// A frameless icon control whose colour lifts on hover: a fastframe-ui
+/// icon-only button drawn with fastframe-ui's `FramelessIcon` (or
+/// [`crate::look::PlayIconStyle`] for a play triangle), at the control size
+/// nearest `size + ICON_BUTTON_PAD`.
 pub fn icon_button(
     ui: &mut egui::Ui,
     icon: Icon,
@@ -746,29 +775,135 @@ pub fn icon_button(
     hover: Color32,
     tooltip: &str,
 ) -> Response {
-    let edge = size + ICON_BUTTON_PAD;
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(edge), Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip)
+    // A hidden row button (a song row's heart and More off hover) keeps its
+    // place, focus and name but paints nothing anyway.
+    let hidden = ui.opacity() == 0.0;
+    let ctx = ui.ctx().clone();
+    let response = show_icon_button(&ctx, icon, size, color, hover, hidden, |button| {
+        ui.add(button)
     });
-    if ui.is_rect_visible(rect) {
-        let tint = if response.hovered() || response.has_focus() {
-            hover
-        } else {
-            color
+    name_icon_button(ui, response, tooltip)
+}
+
+/// An [`icon_button`] drawn at its own size centred in `rect`, without a
+/// place in `ui`'s layout or a Ui of its own, and sensed as `id`: for a
+/// button in a table's painted cell. `hidden` keeps its place, focus and
+/// name but paints nothing, where `icon_button` reads that from `ui`'s
+/// opacity.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "icon_button's own arguments and where to draw it"
+)]
+pub fn icon_button_at(
+    ui: &egui::Ui,
+    id: egui::Id,
+    rect: Rect,
+    icon: Icon,
+    size: f32,
+    color: Color32,
+    hover: Color32,
+    hidden: bool,
+    tooltip: &str,
+) -> Response {
+    let response = show_icon_button(ui.ctx(), icon, size, color, hover, hidden, |button| {
+        button.show_at(ui, id, rect)
+    });
+    name_icon_button(ui, response, tooltip)
+}
+
+/// An [`icon_button`] in `cell`, as it is in a centred, justified child Ui
+/// over the cell, without that Ui: it senses the whole cell, as `id`, and
+/// paints at its own size in the middle. `hidden` as [`icon_button_at`].
+#[allow(
+    clippy::too_many_arguments,
+    reason = "icon_button's own arguments and where to draw it"
+)]
+pub fn icon_button_in_cell(
+    ui: &egui::Ui,
+    id: egui::Id,
+    cell: Rect,
+    icon: Icon,
+    size: f32,
+    color: Color32,
+    hover: Color32,
+    hidden: bool,
+    tooltip: &str,
+) -> Response {
+    let response = show_icon_button(ui.ctx(), icon, size, color, hover, hidden, |button| {
+        button.show_in_cell(ui, id, cell)
+    });
+    name_icon_button(ui, response, tooltip)
+}
+
+/// Builds an icon button and hands it to `show`.
+fn show_icon_button(
+    ctx: &egui::Context,
+    icon: Icon,
+    size: f32,
+    color: Color32,
+    hover: Color32,
+    hidden: bool,
+    show: impl FnOnce(fastframe_ui::Button<'_>) -> Response,
+) -> Response {
+    // The control's height for its size: a bare icon button that names
+    // its icon size and no height would be the icon and the size's padding
+    // round it, 46 points rather than 38 for a 26-point icon.
+    let control = crate::look::size_for(size + ICON_BUTTON_PAD);
+    let height = icon_button_side(ctx, size);
+    let button = fastframe_ui::Button::icon_only(icon.image(Color32::WHITE, size))
+        .size(control)
+        .height(height)
+        .icon_size(size);
+    let frameless = play_glyph_offset(icon, size) == Vec2::ZERO;
+    if frameless && hidden {
+        // Hidden, it would paint nothing anyway: skip loading its icon,
+        // which every row would pay every frame.
+        show(button.style(&Unpainted))
+    } else if frameless {
+        let style = fastframe_ui::button_styles::FramelessIcon { color, hover };
+        show(button.style(&style))
+    } else {
+        let style = crate::look::PlayIconStyle {
+            icon,
+            size,
+            color,
+            hover,
         };
-        let scale = if response.is_pointer_button_down_on() {
-            0.92
-        } else {
-            1.0
-        };
-        paint_icon(ui, icon, rect, size * scale, tint);
+        show(button.style(&style))
     }
-    focus_ring(ui, &response);
+}
+
+/// Names an icon button by its tooltip and shows the tooltip.
+fn name_icon_button(ui: &egui::Ui, response: Response, tooltip: &str) -> Response {
+    // fastframe-ui names an icon-only button by its label, which it has none of.
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tooltip));
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     if tooltip.is_empty() {
         response
     } else {
         response.on_hover_text(tooltip)
+    }
+}
+
+/// The side of the square `icon_button` draws for a `size`-point icon:
+/// its control size's height.
+pub fn icon_button_side(ctx: &egui::Context, size: f32) -> f32 {
+    let control = crate::look::size_for(size + ICON_BUTTON_PAD);
+    fastframe_ui::tokens(ctx).shape.controls.heights[control]
+}
+
+/// The style of an icon button drawn at zero opacity, which would paint
+/// nothing: it lays out as `FramelessIcon` does.
+struct Unpainted;
+
+impl fastframe_ui::ButtonStyle for Unpainted {
+    fn paint(&self, _ui: &egui::Ui, _button: &fastframe_ui::ButtonConfiguration<'_>) {}
+
+    fn fits_icon(&self) -> bool {
+        true
     }
 }
 
@@ -791,7 +926,7 @@ pub fn logo(ui: &egui::Ui, center: egui::Pos2, diameter: f32) {
     let ppp = ui.ctx().pixels_per_point();
     // The raster keeps two pixels of margin on each side of the disc.
     let pixels = (diameter * ppp).round() as usize + 4;
-    let id = egui::Id::new(("spindle-logo", pixels));
+    let id = egui::Id::unique(("spindle-logo", pixels));
     let texture = ui
         .ctx()
         .data(|data| data.get_temp::<egui::TextureHandle>(id))
@@ -827,9 +962,58 @@ pub fn circle_button(
     tooltip: &str,
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip)
-    });
+    paint_circle_button(
+        ui, rect, response, icon, diameter, fill, fill_hover, icon_color, tooltip,
+    )
+}
+
+/// A [`circle_button`] in `cell`, as it is in a centred, justified child Ui
+/// over the cell, without that Ui: it senses the whole cell, as `id`, and
+/// paints at `diameter` in the middle.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "circle_button's own arguments and where to draw it"
+)]
+pub fn circle_button_in_cell(
+    ui: &egui::Ui,
+    id: egui::Id,
+    cell: Rect,
+    icon: Icon,
+    diameter: f32,
+    fill: Color32,
+    fill_hover: Color32,
+    icon_color: Color32,
+    tooltip: &str,
+) -> Response {
+    use egui::emath::GuiRounding as _;
+    let cell = cell.round_ui();
+    let rect = egui::Align2::CENTER_CENTER
+        .align_size_within_rect(Vec2::splat(diameter), cell)
+        .round_ui();
+    let response = ui.interact(cell, id, Sense::click());
+    paint_circle_button(
+        ui, rect, response, icon, diameter, fill, fill_hover, icon_color, tooltip,
+    )
+}
+
+/// Names and paints a circle button at `rect`, sensed by `response`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "circle_button's own arguments and where it landed"
+)]
+fn paint_circle_button(
+    ui: &egui::Ui,
+    rect: Rect,
+    response: Response,
+    icon: Icon,
+    diameter: f32,
+    fill: Color32,
+    fill_hover: Color32,
+    icon_color: Color32,
+    tooltip: &str,
+) -> Response {
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tooltip));
     if ui.is_rect_visible(rect) {
         let hovered = response.hovered();
         let grow = if hovered { 1.05 } else { 1.0 };
@@ -861,11 +1045,7 @@ pub fn circle_spinner(
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::WidgetType::ProgressIndicator,
-            ui.is_enabled(),
-            tooltip,
-        )
+        egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, ui.is_enabled(), tooltip)
     });
     if ui.is_rect_visible(rect) {
         ui.painter()
@@ -1021,9 +1201,7 @@ fn soft_button_inner(
     let padding = Vec2::new(side, if segment { 7.0 } else { 8.0 });
     let size = Vec2::new(galley.size().x + icon_width, galley.size().y) + padding * 2.0;
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
-    });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
     let icon_rect = egui::Rect::from_center_size(
         egui::pos2(rect.left() + padding.x + icon_size / 2.0, rect.center().y),
         Vec2::splat(icon_size),
@@ -1037,7 +1215,7 @@ fn soft_button_inner(
         );
         dismiss.widget_info(|| {
             egui::WidgetInfo::labeled(
-                egui::WidgetType::Button,
+                egui::Role::Button,
                 ui.is_enabled(),
                 format!("Remove {label}"),
             )
@@ -1101,15 +1279,11 @@ fn soft_button_inner(
     (response, dismissed)
 }
 
-/// Asks for the next frame `interval` from now.
-///
-/// egui takes one predicted frame off every delayed repaint, and egui-winit
-/// leaves that prediction at 1/60 s whatever the display, so asking egui for
-/// 33 ms brought the frame back after 16 ms. The prediction is added back
-/// here, for animations that mean to run slower than the display.
+/// Asks for the next frame `interval` from now, for animations that mean to
+/// run slower than the display. Since 0.37 egui keeps the whole delay
+/// instead of taking one predicted frame off it.
 pub fn repaint_after(ctx: &egui::Context, interval: std::time::Duration) {
-    let predicted = ctx.input(|input| input.predicted_dt);
-    ctx.request_repaint_after(interval + std::time::Duration::from_secs_f32(predicted));
+    ctx.request_repaint_after(interval);
 }
 
 /// Asks for a moving visualiser's next frame at `rate` frames a second, from
@@ -1126,7 +1300,7 @@ pub fn visualiser_frame(ctx: &egui::Context, rate: Option<u32>) {
         return;
     }
     let interval = 1.0 / f64::from(rate);
-    let id = egui::Id::new("visualiser-frame-due");
+    let id = egui::Id::unique("visualiser-frame-due");
     let now = ctx.input(|input| input.time);
     let pass = ctx.cumulative_pass_nr();
     let (mut due, seen) = ctx
@@ -1251,8 +1425,7 @@ pub fn link(
                 .sense(Sense::click()),
         )
     };
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, ui.is_enabled(), &text));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), &text));
     focus_ring(ui, &response);
     if response.hovered() {
         let rect = response.rect;
@@ -1272,8 +1445,26 @@ pub fn subtle(ui: &mut egui::Ui, palette: &Palette, label: &str) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// The play disc's hover follows the palette's text (#1426): the
+    /// built-in dark theme's is white as it always was, a custom theme's
+    /// stays that theme's colour, and a light palette keeps its text.
+    #[test]
+    fn the_play_discs_hover_follows_the_palettes_text() {
+        assert_eq!(Palette::dark().text_hover(), Color32::WHITE);
+        assert_eq!(Palette::light().text_hover(), Palette::light().text);
+
+        let red = Palette {
+            text: Color32::from_rgb(0xff, 0x00, 0x3c),
+            ..Palette::dark()
+        };
+        let hover = red.text_hover();
+        assert_ne!(hover, Color32::WHITE);
+        assert_eq!((hover.r(), hover.g()), (0xff, 0x00), "{hover:?}");
+        assert!(hover.b() >= 0x3c && hover.b() < 0x50, "{hover:?}");
+    }
 
     /// The logo drawn in the app is the app icon's own picture, not a
     /// disc in the theme's accent colour: it uploads the icon's pixels.
@@ -1293,17 +1484,122 @@ mod tests {
             .values()
             .flat_map(|deltas| deltas.iter())
             .find_map(|delta| match &delta.image {
-                egui::ImageData::Color(image) if image.size == [84, 84] => Some(image.clone()),
+                egui::ImageData::Color(image) if image.resolution() == [84, 84] => {
+                    Some(image.clone())
+                }
                 _ => None,
             })
             .expect("the logo's texture");
         let icon = crate::util::app_icon_rgba(84);
         for (x, y) in [(42, 10), (47, 42), (42, 4)] {
             let expected = &icon[(y * 84 + x) * 4..(y * 84 + x) * 4 + 4];
-            let got = uploaded.pixels[y * 84 + x].to_srgba_unmultiplied();
+            let got = uploaded.pixels()[y * 84 + x].to_srgba_unmultiplied();
             assert_eq!(&got[..], expected, "pixel {x},{y}");
         }
         output.textures_delta.clear();
+    }
+
+    /// A button placed in its cell (`icon_button_in_cell`,
+    /// `circle_button_in_cell`) senses, hovers and paints as it did in a
+    /// centred, justified child Ui over the cell, where the transport's
+    /// buttons and a song row's Like and More sat before.
+    #[test]
+    fn a_button_in_its_cell_matches_one_in_a_centred_child() {
+        type Draw = dyn Fn(&mut egui::Ui, Rect) -> Response;
+        // The last of a few frames: the button's rect, whether the pointer
+        // hovers it, and what it painted.
+        fn frame(pixels_per_point: f32, pointer: egui::Pos2, draw: &Draw) -> (Rect, bool, String) {
+            let ctx = egui::Context::default();
+            install(&ctx);
+            let cell = Rect::from_min_size(egui::pos2(40.3, 20.7), egui::vec2(29.0, 36.0));
+            let mut last = None;
+            for _ in 0..3 {
+                let mut input = egui::RawInput::default();
+                input
+                    .viewports
+                    .entry(egui::ViewportId::ROOT)
+                    .or_default()
+                    .native_pixels_per_point = Some(pixels_per_point);
+                input.events.push(egui::Event::PointerMoved(pointer));
+                let mut drawn = None;
+                let mut output = ctx.run_ui(input, |ui| {
+                    let response = draw(ui, cell);
+                    drawn = Some((response.rect, response.hovered()));
+                });
+                output.textures_delta.clear();
+                let (rect, hovered) = drawn.expect("drawn");
+                last = Some((rect, hovered, format!("{:?}", output.shapes)));
+            }
+            last.expect("a frame")
+        }
+        let child = |ui: &mut egui::Ui, cell: Rect| {
+            ui.new_child(egui::UiBuilder::new().max_rect(cell).layout(
+                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+            ))
+        };
+        let id = egui::Id::unique("in-cell-test");
+        let white = Color32::WHITE;
+        let grey = Color32::GRAY;
+        let icon_child: &Draw = &move |ui, cell| {
+            icon_button(
+                &mut child(ui, cell),
+                Icon::Shuffle,
+                17.0,
+                grey,
+                white,
+                "Shuffle",
+            )
+        };
+        let icon_in_cell: &Draw = &move |ui, cell| {
+            icon_button_in_cell(
+                ui,
+                id,
+                cell,
+                Icon::Shuffle,
+                17.0,
+                grey,
+                white,
+                false,
+                "Shuffle",
+            )
+        };
+        let disc_child: &Draw = &move |ui, cell| {
+            circle_button(
+                &mut child(ui, cell),
+                Icon::PlayFilled,
+                29.0,
+                white,
+                grey,
+                grey,
+                "Play",
+            )
+        };
+        let disc_in_cell: &Draw = &move |ui, cell| {
+            circle_button_in_cell(
+                ui,
+                id,
+                cell,
+                Icon::PlayFilled,
+                29.0,
+                white,
+                grey,
+                grey,
+                "Play",
+            )
+        };
+        for pixels_per_point in [1.0, 1.5] {
+            // The cell's corner, outside the button but inside its cell,
+            // and far away.
+            for pointer in [egui::pos2(41.0, 21.5), egui::pos2(300.0, 300.0)] {
+                for (before, after) in [(icon_child, icon_in_cell), (disc_child, disc_in_cell)] {
+                    assert_eq!(
+                        frame(pixels_per_point, pointer, before),
+                        frame(pixels_per_point, pointer, after),
+                        "at {pixels_per_point}x, pointer at {pointer:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// Palette files name the sixteen colours every app shares and
@@ -1431,13 +1727,41 @@ mod tests {
 
     /// Native desktop apps keep the arrow over buttons and switch to the
     /// hand only over links (#508).
+    /// An icon button keeps the control height of its size, whatever the
+    /// icon's size: a 26-point icon sits in a 38-point square, as the
+    /// player's controls always did, and a 17-point one (the heart) in 28.
+    #[test]
+    fn icon_buttons_keep_their_control_height() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        let palette = Palette::dark();
+        apply(&ctx, &palette);
+        let mut sides = Vec::new();
+        for _ in 0..2 {
+            sides.clear();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                for (icon, size) in [(Icon::Heart, 17.0), (Icon::Shuffle, 26.0)] {
+                    let rect =
+                        icon_button(ui, icon, size, palette.secondary, palette.text, "").rect;
+                    sides.push((rect.width(), rect.height()));
+                }
+            });
+            output.textures_delta.clear();
+        }
+        assert_eq!(sides, [(28.0, 28.0), (38.0, 38.0)]);
+    }
+
     #[test]
     fn only_links_show_the_hand_cursor() {
         let ctx = egui::Context::default();
         install(&ctx);
         let palette = Palette::dark();
         let draw = |ctx: &egui::Context, pointer: Option<egui::Pos2>| {
-            let mut rects = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+            let mut rects = (
+                egui::Rect::NOTHING,
+                egui::Rect::NOTHING,
+                egui::Rect::NOTHING,
+            );
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -1451,14 +1775,25 @@ mod tests {
             let mut output = ctx.run_ui(input, |ui| {
                 rects.0 = pill_button(ui, &palette, "Play", true).rect;
                 rects.1 = link(ui, "Bonobo", regular(14.0), palette.text).rect;
+                rects.2 = icon_button(
+                    ui,
+                    Icon::Heart,
+                    17.0,
+                    palette.secondary,
+                    palette.text,
+                    "Save",
+                )
+                .rect;
             });
             output.textures_delta.clear();
             (rects, output.platform_output.cursor_icon)
         };
         draw(&ctx, None);
-        let ((button, link_rect), _) = draw(&ctx, None);
+        let ((button, link_rect, icon), _) = draw(&ctx, None);
         let (_, over_button) = draw(&ctx, Some(button.center()));
         assert_eq!(over_button, egui::CursorIcon::Default);
+        let (_, over_icon) = draw(&ctx, Some(icon.center()));
+        assert_eq!(over_icon, egui::CursorIcon::Default);
         let (_, over_link) = draw(&ctx, Some(link_rect.center()));
         assert_eq!(over_link, egui::CursorIcon::PointingHand);
     }
@@ -1550,6 +1885,85 @@ mod tests {
         assert_eq!(delays.len(), 1);
         let ms = delays[0].as_secs_f64() * 1_000.0;
         assert!((ms - 33.0).abs() < 0.5, "{ms} ms");
+    }
+
+    /// Frames `add` draws in two seconds with no input, the next coming
+    /// when egui's repaint delay says, in a focused window or not.
+    pub(crate) fn frames_in_two_seconds(focused: bool, mut add: impl FnMut(&mut egui::Ui)) -> u32 {
+        let ctx = egui::Context::default();
+        crate::look::apply(&ctx, &Palette::dark());
+        let mut time = 0.0;
+        let mut frames = 0;
+        while time < 2.0 {
+            let mut input = egui::RawInput {
+                time: Some(time),
+                focused,
+                ..Default::default()
+            };
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .focused = Some(focused);
+            let mut output = ctx.run_ui(input, |ui| add(ui));
+            output.textures_delta.clear();
+            frames += 1;
+            let delay = output
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .map_or(std::time::Duration::MAX, |viewport| viewport.repaint_delay);
+            if delay == std::time::Duration::MAX {
+                break;
+            }
+            time += delay.as_secs_f64().max(0.001);
+        }
+        frames
+    }
+
+    /// Both spinners, the bare one and the one in a circle, step ten times
+    /// a second, fastframe-ui's default for an indicator without a value
+    /// now that Spindle keeps no spinner style of its own, and draw no
+    /// more frames than that; in a background window they hold still and
+    /// ask for none once drawn.
+    #[test]
+    fn the_spinners_step_at_ten_frames_a_second() {
+        let spinners: [fn(&mut egui::Ui); 2] = [
+            |ui| {
+                spinner(ui, 16.0, Color32::WHITE);
+            },
+            |ui| {
+                circle_spinner(ui, 32.0, Color32::BLACK, Color32::WHITE, "Loading");
+            },
+        ];
+        for add in spinners {
+            let frames = frames_in_two_seconds(true, add);
+            assert!((19..=23).contains(&frames), "{frames} frames in 2 s");
+            let frames = frames_in_two_seconds(false, add);
+            assert!(frames <= 3, "{frames} frames in 2 s in the background");
+
+            // Once settled, the indicator is what asks for the next frame,
+            // a tenth of a second on from the last step.
+            let ctx = egui::Context::default();
+            crate::look::apply(&ctx, &Palette::dark());
+            let mut frame = fastframe_ui::motion::RequestedFrame::default();
+            for time in [1.0, 1.02, 1.04, 1.06] {
+                let input = egui::RawInput {
+                    time: Some(time),
+                    focused: true,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, add);
+                frame = fastframe_ui::motion::requested_frame(&ctx, &output);
+                output.textures_delta.clear();
+            }
+            let next = frame.indicator.expect("the spinner asked for a frame");
+            assert!(
+                next.abs_diff(std::time::Duration::from_millis(40))
+                    < std::time::Duration::from_millis(1),
+                "{next:?}"
+            );
+            assert_eq!(frame.delay, frame.indicator);
+        }
     }
 
     /// A visualiser nobody can see asks for no frames at all.

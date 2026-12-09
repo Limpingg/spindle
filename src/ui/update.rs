@@ -32,7 +32,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             color: palette.shadow,
         });
     egui::Window::new(title.as_ref())
-        .id(egui::Id::new("spindle-update"))
+        .id(egui::Id::unique("spindle-update"))
         .title_bar(false)
         .resizable(false)
         .auto_sized()
@@ -149,7 +149,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         );
                     });
                 }
-                DownloadState::Idle | DownloadState::Failed(_) => {
+                DownloadState::Idle | DownloadState::Failed(_) | _ => {
                     if let DownloadState::Failed(error) = &app.update_download {
                         ui.add(
                             egui::Label::new(
@@ -186,7 +186,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                     ui,
                                     &palette,
                                     locale,
-                                    egui::Id::new("spindle-update-command"),
+                                    egui::Id::unique("spindle-update-command"),
                                     command,
                                     12.5,
                                     crate::ui::widgets::CopyFit::OneLine,
