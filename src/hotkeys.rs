@@ -10,7 +10,11 @@ use crate::model::Action;
 const KEYS: [(global_hotkey::hotkey::Code, fn() -> Action); 5] = {
     use global_hotkey::hotkey::Code;
     [
+        // macOS keeps Control+Option+Space for switching input sources.
+        #[cfg(windows)]
         (Code::Space, || Action::TogglePlay),
+        #[cfg(target_os = "macos")]
+        (Code::KeyP, || Action::TogglePlay),
         (Code::ArrowRight, || Action::Next),
         (Code::ArrowLeft, || Action::Previous),
         (Code::ArrowUp, || Action::VolumeBy(5)),
@@ -19,14 +23,26 @@ const KEYS: [(global_hotkey::hotkey::Code, fn() -> Action); 5] = {
 };
 
 /// The label Settings shows for the keys.
+#[cfg(not(target_os = "macos"))]
 pub const DESCRIPTION: &str =
     "Ctrl+Alt+Space plays or pauses, Ctrl+Alt+Right and Left skip, Ctrl+Alt+Up and Down change the volume. They work while a game has the focus.";
+#[cfg(target_os = "macos")]
+pub const DESCRIPTION: &str =
+    "Control+Option+P plays or pauses, Control+Option+Right and Left skip, Control+Option+Up and Down change the volume. They work while a game has the focus.";
+
+/// What wakes the app when a key is pressed: its event loop waker, which
+/// also ends the tray's long sleep (a repaint request alone does not).
+pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
 
 /// The registered keys, while they are on.
 #[derive(Default)]
 pub struct Hotkeys {
+    wake: Option<Wake>,
     #[cfg(any(windows, target_os = "macos"))]
     on: Option<On>,
+    /// Setting up failed once this run: not tried again on every pass.
+    #[cfg(any(windows, target_os = "macos"))]
+    failed: bool,
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -37,12 +53,23 @@ struct On {
 }
 
 impl Hotkeys {
+    pub fn new(wake: Wake) -> Self {
+        Self {
+            wake: Some(wake),
+            ..Self::default()
+        }
+    }
+
     /// Turns the keys on or off. Must run on the thread with the window's
     /// event loop (the app's own), which delivers the key messages.
-    pub fn set(&mut self, enabled: bool, ctx: &egui::Context) {
+    pub fn set(&mut self, enabled: bool) {
         #[cfg(any(windows, target_os = "macos"))]
         {
-            if enabled == self.on.is_some() {
+            if !enabled {
+                // Turning the setting off and on again tries once more.
+                self.failed = false;
+            }
+            if enabled == self.on.is_some() || (enabled && self.failed) {
                 return;
             }
             if !enabled {
@@ -52,10 +79,11 @@ impl Hotkeys {
                 }
                 return;
             }
-            self.on = register(ctx);
+            self.on = register(self.wake.clone());
+            self.failed = self.on.is_none();
         }
         #[cfg(not(any(windows, target_os = "macos")))]
-        let _ = (enabled, ctx);
+        let _ = enabled;
     }
 
     /// The actions of the keys pressed since the last call.
@@ -79,7 +107,7 @@ impl Hotkeys {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn register(ctx: &egui::Context) -> Option<On> {
+fn register(wake: Option<Wake>) -> Option<On> {
     use global_hotkey::hotkey::{HotKey, Modifiers};
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager};
     use std::sync::{Mutex, OnceLock, mpsc};
@@ -87,20 +115,22 @@ fn register(ctx: &egui::Context) -> Option<On> {
     // The crate takes one handler for the whole process; it hands each
     // event to whichever channel is current and wakes the app, which may
     // be waiting several seconds for its next pass while a game runs.
-    static SINK: OnceLock<Mutex<Option<(mpsc::Sender<GlobalHotKeyEvent>, egui::Context)>>> =
+    static SINK: OnceLock<Mutex<Option<(mpsc::Sender<GlobalHotKeyEvent>, Option<Wake>)>>> =
         OnceLock::new();
     let sink = SINK.get_or_init(|| {
         GlobalHotKeyEvent::set_event_handler(Some(|event: GlobalHotKeyEvent| {
-            if let Some(Some((sender, ctx))) = SINK.get().map(|sink| sink.lock().ok()).flatten().as_deref() {
+            if let Some(Some((sender, wake))) = SINK.get().map(|sink| sink.lock().ok()).flatten().as_deref() {
                 let _ = sender.send(event);
-                ctx.request_repaint();
+                if let Some(wake) = wake {
+                    wake();
+                }
             }
         }));
         Mutex::new(None)
     });
     let (sender, events) = mpsc::channel();
     if let Ok(mut slot) = sink.lock() {
-        *slot = Some((sender, ctx.clone()));
+        *slot = Some((sender, wake));
     }
 
     let manager = match GlobalHotKeyManager::new() {

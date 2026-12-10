@@ -72,19 +72,43 @@ async fn grant_token(state: &std::path::Path, http: &reqwest::Client) -> Option<
     // before the new one was saved; the next refresh was then refused and
     // the grant thrown away. The refresh now runs on its own task, one at
     // a time, so a cancelled search never interrupts it.
+    // A refresh that failed (accounts.spotify.com down or slow) is not
+    // tried again for 30 s, so searches queued behind it do not each run
+    // their own 30 s refresh in turn. A search waits 3 s for the refresh;
+    // the task goes on without it and the session token answers meanwhile.
     static REFRESHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    static FAILED_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let recently_failed = || {
+        FAILED_AT
+            .lock()
+            .ok()
+            .and_then(|at| *at)
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(30))
+    };
+    if recently_failed() {
+        return None;
+    }
     let state = state.to_path_buf();
     let http = http.clone();
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         let _one = REFRESHING.lock().await;
         if let Some(token) = cached_access() {
             return Some(token);
         }
-        refresh_grant(&state, &http).await
-    })
-    .await
-    .ok()
-    .flatten()
+        if recently_failed() {
+            return None;
+        }
+        let token = refresh_grant(&state, &http).await;
+        if let Ok(mut at) = FAILED_AT.lock() {
+            *at = token.is_none().then(std::time::Instant::now);
+        }
+        token
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(3), task)
+        .await
+        .ok()?
+        .ok()
+        .flatten()
 }
 
 fn cached_access() -> Option<String> {
@@ -144,12 +168,15 @@ pub async fn search(
 ) -> anyhow::Result<SearchResults> {
     // After every form was refused, Spotify gets ten minutes before it is
     // asked again, so each search does not pay for six refusals first.
-    static REFUSED_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    // A search that only timed out waits 30 s instead: a slow first
+    // connection after the computer wakes is not a refusal.
+    static REFUSED_AT: std::sync::Mutex<Option<(std::time::Instant, u64)>> =
+        std::sync::Mutex::new(None);
     if REFUSED_AT
         .lock()
         .ok()
         .and_then(|at| *at)
-        .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(600))
+        .is_some_and(|(at, wait)| at.elapsed() < std::time::Duration::from_secs(wait))
     {
         anyhow::bail!("Spotify refused the full search a moment ago");
     }
@@ -203,6 +230,7 @@ pub async fn search(
     let start = WORKING.load(std::sync::atomic::Ordering::Relaxed);
     let mut body = None;
     let mut last_error = None;
+    let mut timed_out = false;
     'forms: for (bearer_name, bearer) in &bearers {
         for step in 0..FORMS.len() {
             let index = (start + step) % FORMS.len();
@@ -218,7 +246,7 @@ pub async fn search(
                 // Spindle: one attempt that hangs gives up after 3 s and
                 // ends the search here, so the Web API answers at once
                 // instead of after the whole 10 s; the backoff below then
-                // skips this search for a while, as after a refusal.
+                // skips the session search for 30 s.
                 let attempt = tokio::time::timeout(
                     std::time::Duration::from_secs(3),
                     web.partner_request_as(bearer, &client_token, &request, web_headers, get),
@@ -227,6 +255,7 @@ pub async fn search(
                 let Ok(attempt) = attempt else {
                     log::warn!("session search as {name} with {bearer_name} took over 3 s");
                     last_error = Some(anyhow::anyhow!("Spotify's search did not answer"));
+                    timed_out = true;
                     break 'forms;
                 };
                 match attempt {
@@ -257,7 +286,7 @@ pub async fn search(
     }
     let Some(body) = body else {
         if let Ok(mut at) = REFUSED_AT.lock() {
-            *at = Some(std::time::Instant::now());
+            *at = Some((std::time::Instant::now(), if timed_out { 30 } else { 600 }));
         }
         return Err(last_error.unwrap_or_else(|| anyhow::anyhow!("Spotify's search failed")));
     };

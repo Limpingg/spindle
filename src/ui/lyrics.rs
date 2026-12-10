@@ -359,9 +359,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
     };
     let sung_line = palette.text;
     // Spindle: lines fade out under the header and above the panel's
-    // foot instead of being cut through.
-    ui.spacing_mut().scroll.fade.strength = 1.0;
-    ui.spacing_mut().scroll.fade.size = 48.0;
+    // foot through the bands painted after the scroll; egui's own fade
+    // stays off so the edges do not fade twice.
+    ui.spacing_mut().scroll.fade.strength = 0.0;
     let scroll = crate::autoscroll::show(
         ui,
         "lyrics-scroll",

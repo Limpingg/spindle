@@ -3230,9 +3230,11 @@ fn active_row_fill(palette: &theme::Palette) -> egui::Color32 {
 }
 
 fn chip_row(ui: &mut egui::Ui, id: &str, inset: f32, add: impl FnOnce(&mut egui::Ui)) {
-    // Spindle: chips past the edge fade out instead of being cut flat.
-    ui.spacing_mut().scroll.fade.strength = 1.0;
-    ui.spacing_mut().scroll.fade.size = 24.0;
+    // Spindle: the fade at the right edge is painted below; egui's own
+    // stays off here and the sidebar's setting is put back afterwards, so
+    // the library list under the chips keeps its own.
+    let kept_fade = ui.spacing().scroll.fade;
+    ui.spacing_mut().scroll.fade.strength = 0.0;
     let output = egui::ScrollArea::horizontal()
         .id_salt(id)
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -3244,8 +3246,9 @@ fn chip_row(ui: &mut egui::Ui, id: &str, inset: f32, add: impl FnOnce(&mut egui:
                 add(ui);
             });
         });
+    ui.spacing_mut().scroll.fade = kept_fade;
     // Spindle: chips running past the edge fade out instead of being cut
-    // flat (egui fades only vertical scroll areas).
+    // flat.
     let rect = output.inner_rect;
     let more = output.content_size.x - rect.width() - output.state.clamped_offset().x;
     if more > 1.0 {

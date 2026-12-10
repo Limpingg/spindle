@@ -322,7 +322,7 @@ fn sleep_button(app: &mut App, ui: &mut egui::Ui) {
     let locale = app.locale;
     let tooltip = match &app.sleep {
         None => gettext(locale, "Sleep timer").to_string(),
-        Some(SleepTimer::AfterSong(_)) => gettext(locale, "Pauses when this song ends").to_string(),
+        Some(SleepTimer::AfterSong { .. }) => gettext(locale, "Pauses when this song ends").to_string(),
         Some(timer) => gettext(locale, "Pauses in {minutes} min").replace(
             "{minutes}",
             &timer.minutes_left().unwrap_or(0).to_string(),
@@ -344,7 +344,7 @@ fn sleep_button(app: &mut App, ui: &mut egui::Ui) {
         if let Some(now) = app.now_playing()
             && super::widgets::menu_item(ui, &palette, None, &gettext(locale, "End of this song"))
         {
-            app.sleep = Some(SleepTimer::AfterSong(now.uri));
+            app.sleep = Some(SleepTimer::after_song(now.uri, now.position_ms));
         }
         if app.sleep.is_some()
             && super::widgets::menu_item(ui, &palette, Some(Icon::X), &gettext(locale, "Turn off timer"))

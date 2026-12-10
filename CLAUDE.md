@@ -282,7 +282,9 @@ Four reviewers (reliability, features, ease of use, visual) looked at
   progress repaint. Looked at every 2 s.
 - src/hotkeys.rs (global-hotkey 0.7, Windows and macOS): Ctrl+Alt+Space,
   Right, Left, Up, Down for play/pause, skip and volume while a game has
-  the focus. Setting `global_hotkeys` (Playback rows index 16), on by
+  the focus (on the Mac Control+Option+P plays, since macOS keeps
+  Control+Option+Space for input sources). Keys wake the app through its
+  Waker, which ends the tray's 30 s sleep; a repaint request did not. Setting `global_hotkeys` (Playback rows index 16), on by
   default; a key another app holds is skipped with a log line.
 - http.rs: connect timeout 8 s, TCP keepalive 30 s, pooled connections
   dropped after 30 s idle, so reads after sleep fail fast.
@@ -327,10 +329,33 @@ tooltip without renaming the button.
   Delete for an owned playlist was already there (checked on the Mac).
 - src/lean.rs: `memory_saver` (None follows the computer: on with 8.5 GB of
   RAM or less, sysinfo) caps held artwork at 24 MB instead of 64
-  (`images::set_lean`). Whether on or not, a window hidden or behind a
-  fullscreen game for 60 s lets all artwork and stale pages go
+  (`images::set_lean`). Whether on or not, a window hidden for 60 s
+  lets all artwork and stale pages go (not behind a game since 0.18.5:
+  the page there still drew and loaded every cover again at once)
   (`ArtLoader::release_all`) and on macOS calls
   `malloc_zone_pressure_relief`. Playback rows index 18.
+
+## Two rounds of bug hunting (0.18.5, 2026-12-09)
+
+Five reviewers over 0.18.2 to 0.18.4. Fixed:
+- game_mode counts a fullscreen app only on Spindle's own monitor
+  (`remember_window` from entrypoint.rs) and skips maximized windows with
+  a frame; a game on monitor 1 froze Spindle on monitor 2.
+- Add to other playlist: `add_playlist_items` posts 100 at a time (a 732
+  song copy failed with 400), local files left out. Pin only for library
+  playlists. Make public hidden for collaborative playlists.
+- Sleep timer "End of this song" pauses when repeat one starts the song
+  over (judged by the clock since the last look) and polls only while
+  playing.
+- Session search: a timeout backs off 30 s, a refusal 600 s; the grant
+  refresh waits 3 s and a failed one is not retried for 30 s.
+- Row picker ignores the press on its first frame (a tap); taking a song
+  out does not reorder recent playlists; `last_playlist` skips dead ids;
+  the tray sets its menu on the first pass and hides Add for episodes.
+- Soloist fallback toast waits up to 15 s for the built-in player and
+  stays quiet after a Connect pick of another device.
+- egui's scroll fade is off where Spindle paints its own (page, lyrics,
+  sidebar chips, which restore the sidebar's setting).
 
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 

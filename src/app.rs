@@ -1011,6 +1011,11 @@ pub struct App {
     /// Spindle: whether Soloist played on the last pass, to notice a fall
     /// back to the built-in player.
     was_on_soloist: bool,
+    /// Spindle: when Soloist stopped being the player without the listener
+    /// choosing another device, waiting for the built-in player to start.
+    soloist_left_at: Option<Instant>,
+    /// Spindle: the device the listener last picked in Connect, and when.
+    chose_device_at: Option<(String, Instant)>,
     /// Spindle: the song a row's plus opened the playlist picker for, and
     /// where the picker sits.
     pub row_picker: Option<(PlayableItem, egui::Pos2)>,
@@ -1392,7 +1397,9 @@ impl App {
             #[cfg(test)]
             autostart_sent: Vec::new(),
             tray_playing: false,
-            tray_song: None,
+            // Matches nothing the tray can show, so the first pass sets
+            // the menu up (it starts with an add item and a live top line).
+            tray_song: Some(("\u{0}".to_string(), None)),
             power,
             follows_reachability: cfg!(target_os = "macos"),
             reachable: true,
@@ -1682,9 +1689,14 @@ impl App {
             window_focused: true,
             game_mode: crate::game_mode::GameMode::default(),
             game_covered: false,
-            hotkeys: crate::hotkeys::Hotkeys::default(),
+            hotkeys: {
+                let wake = waker.clone();
+                crate::hotkeys::Hotkeys::new(std::sync::Arc::new(move || wake.wake()))
+            },
             sleep: None,
             was_on_soloist: false,
+            soloist_left_at: None,
+            chose_device_at: None,
             row_picker: None,
             unseen: crate::lean::Unseen::default(),
             rootlist_wanted: false,
@@ -6138,7 +6150,7 @@ impl App {
     /// Spindle: turns the game keys on or off with their setting and runs
     /// the ones pressed since the last pass.
     fn handle_hotkeys(&mut self, ctx: &egui::Context) {
-        self.hotkeys.set(self.settings.global_hotkeys, ctx);
+        self.hotkeys.set(self.settings.global_hotkeys);
         let pressed = self.hotkeys.pressed();
         self.actions.extend(pressed);
         self.handle_sleep(ctx);
@@ -6154,7 +6166,9 @@ impl App {
             .memory_saver
             .unwrap_or_else(crate::lean::small_ram);
         crate::images::set_lean(lean);
-        let unseen = self.window_hidden || self.game_covered;
+        // Only a window really gone: behind a game the page still draws
+        // on events and would load every cover again at once.
+        let unseen = self.window_hidden;
         if self.unseen.release_now(unseen) {
             log::info!("memory saver: window unseen, letting artwork go");
             self.backend.art().release_all(ctx);
@@ -6168,33 +6182,57 @@ impl App {
     /// Spindle: says once when music that played through Soloist moves to
     /// the built-in player, whose plays do not reach Spotify's history.
     fn note_soloist_fallback(&mut self) {
+        const WAIT: Duration = Duration::from_secs(15);
         let on_soloist = self.targets_own_soloist();
-        if self.was_on_soloist
-            && !on_soloist
-            && self.now_playing().is_some_and(|now| now.local && now.playing)
-        {
+        if self.was_on_soloist && !on_soloist {
+            // A move the listener made in Connect in the last minute, to
+            // anything other than Soloist, is no failure.
+            let chosen = self.chose_device_at.as_ref().is_some_and(|(device, at)| {
+                at.elapsed() < Duration::from_secs(60)
+                    && self.soloist_device_id.as_ref() != Some(device)
+            });
+            self.soloist_left_at = (!chosen).then(Instant::now);
+        }
+        self.was_on_soloist = on_soloist;
+        let Some(left_at) = self.soloist_left_at else {
+            return;
+        };
+        if on_soloist || left_at.elapsed() > WAIT {
+            self.soloist_left_at = None;
+        } else if self.now_playing().is_some_and(|now| now.local && now.playing) {
+            self.soloist_left_at = None;
             self.toast(crate::i18n::gettext(
                 self.locale,
                 "Soloist stopped: playing with the built-in player, which Spotify doesn't count in your history",
             ));
         }
-        self.was_on_soloist = on_soloist;
     }
 
     /// Spindle: pauses the music when the sleep timer is due.
     fn handle_sleep(&mut self, ctx: &egui::Context) {
-        let Some(timer) = &self.sleep else {
+        let Some(mut timer) = self.sleep.take() else {
             return;
         };
         let now = self.now_playing();
-        if timer.due(now.as_ref().map(|now| now.uri.as_str())) {
-            if now.is_some_and(|now| now.playing) {
-                self.actions.push(Action::TogglePlay);
+        let seen = now
+            .as_ref()
+            .map(|now| (now.uri.as_str(), now.position_ms, now.duration_ms, now.playing));
+        match timer.verdict(seen) {
+            crate::sleep::Verdict::Pause => {
+                if now.is_some_and(|now| now.playing) {
+                    self.actions.push(Action::TogglePlay);
+                }
+                self.toast(crate::i18n::gettext(self.locale, "Sleep timer: paused"));
             }
-            self.sleep = None;
-            self.toast(crate::i18n::gettext(self.locale, "Sleep timer: paused"));
-        } else {
-            ctx.request_repaint_after(timer.next_look());
+            crate::sleep::Verdict::Wait => {
+                // Paused or stopped, the song's end waits for playing again,
+                // which repaints on its own: no pass every second meanwhile.
+                let waiting_on_song = matches!(timer, crate::sleep::SleepTimer::AfterSong { .. });
+                if !waiting_on_song || now.as_ref().is_some_and(|now| now.playing) {
+                    ctx.request_repaint_after(timer.next_look());
+                }
+                self.sleep = Some(timer);
+            }
         }
     }
 
@@ -6593,7 +6631,11 @@ impl App {
                 format!("{}, {}", now.title, now.subtitle)
             }
         });
-        let last = self.last_playlist().map(|(_, name)| name);
+        // Episodes cannot go in a playlist: no add item for them.
+        let last = self
+            .now_playing_item()
+            .and_then(|_| self.last_playlist())
+            .map(|(_, name)| name);
         let wanted = song.map(|song| (song, last));
         if let Some(tray) = &mut self.tray
             && self.tray_song != wanted
@@ -14374,6 +14416,7 @@ impl App {
             Action::Transfer(device_id) => {
                 // The listener chose where to play instead.
                 self.audio_key_banner = false;
+                self.chose_device_at = Some((device_id.clone(), Instant::now()));
                 self.remember_device_choice(&device_id);
                 self.transfer(device_id);
             }
@@ -15655,10 +15698,13 @@ impl App {
     /// Spindle: the playlist a song was added to last, if it can still be
     /// edited.
     pub fn last_playlist(&self) -> Option<(String, String)> {
-        let id = self.settings.recent_playlists.first()?;
-        self.editable_playlists()
-            .into_iter()
-            .find(|(other, _)| other == id)
+        // The newest recent one still editable: a deleted playlist, or one
+        // no longer shared for editing, gives way to the next.
+        let editable = self.editable_playlists();
+        self.settings
+            .recent_playlists
+            .iter()
+            .find_map(|id| editable.iter().find(|(other, _)| other == id).cloned())
     }
 
     pub fn editable_playlists(&self) -> Vec<(String, String)> {

@@ -7,7 +7,16 @@
 //! the app treats its window as unseen: no progress repaints, visualizers
 //! off and the background power budget, as when the window is hidden.
 
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
+
+/// Spindle's own window, so a game on another monitor does not count.
+static OWN_WINDOW: AtomicIsize = AtomicIsize::new(0);
+
+/// Remembers Spindle's window handle (Windows' HWND) once it exists.
+pub fn remember_window(hwnd: isize) {
+    OWN_WINDOW.store(hwnd, Ordering::Relaxed);
+}
 
 /// How often the foreground is looked at again.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -45,7 +54,8 @@ fn other_app_fullscreen() -> bool {
         SHQueryUserNotificationState,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+        GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+        GetWindowThreadProcessId, IsZoomed, WS_CAPTION, WS_THICKFRAME,
     };
 
     /// Whether the foreground window belongs to Spindle itself (its own
@@ -55,6 +65,22 @@ fn other_app_fullscreen() -> bool {
         // SAFETY: plain calls with a pointer to a local.
         unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
         process == std::process::id()
+    }
+
+    /// Whether the foreground window sits on the monitor Spindle is on: a
+    /// game on another monitor leaves Spindle in plain view. Before
+    /// Spindle's window is known, every monitor counts.
+    unsafe fn same_monitor_as_ours(window: HWND) -> bool {
+        let own = OWN_WINDOW.load(Ordering::Relaxed);
+        if own == 0 || window.is_null() {
+            return true;
+        }
+        // SAFETY: MonitorFromWindow takes any handle and answers the
+        // nearest monitor, even for a window closed since.
+        unsafe {
+            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)
+                == MonitorFromWindow(own as HWND, MONITOR_DEFAULTTONEAREST)
+        }
     }
 
     // SAFETY: every call below takes plain values or pointers to locals
@@ -67,12 +93,12 @@ fn other_app_fullscreen() -> bool {
                 QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
             )
         {
-            return !foreground_is_ours();
+            return !foreground_is_ours() && same_monitor_as_ours(GetForegroundWindow());
         }
         // Borderless windowed games do not change the notification state:
         // look for a foreground window that covers its whole monitor.
         let window: HWND = GetForegroundWindow();
-        if window.is_null() || foreground_is_ours() {
+        if window.is_null() || foreground_is_ours() || !same_monitor_as_ours(window) {
             return false;
         }
         let mut class = [0u16; 32];
@@ -80,6 +106,13 @@ fn other_app_fullscreen() -> bool {
         let class = String::from_utf16_lossy(&class[..length.max(0) as usize]);
         // The desktop itself fills the monitor.
         if matches!(class.as_str(), "Progman" | "WorkerW") {
+            return false;
+        }
+        // A maximized window with a frame (a browser where the taskbar
+        // hides itself) overhangs its monitor by that frame. A maximized
+        // borderless popup, as some games use, still counts.
+        let style = GetWindowLongW(window, GWL_STYLE) as u32;
+        if IsZoomed(window) != 0 && style & (WS_CAPTION | WS_THICKFRAME) != 0 {
             return false;
         }
         let mut rect: RECT = std::mem::zeroed();

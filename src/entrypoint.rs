@@ -752,6 +752,7 @@ pub(crate) fn run() -> eframe::Result<()> {
                 {
                     // SAFETY: the window was just created on this thread.
                     unsafe { spindle::window::use_exe_icons(window.hwnd.get()) };
+                    spindle::game_mode::remember_window(window.hwnd.get());
                 }
             }
             #[cfg(windows)]

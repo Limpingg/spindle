@@ -1118,19 +1118,25 @@ impl ApiClient {
         uris: &[String],
         position: Option<u32>,
     ) -> Result<Option<String>> {
-        let mut body = json!({ "uris": uris });
-        if let Some(position) = position {
-            body["position"] = json!(position);
+        // Spindle: Spotify takes at most 100 items a request; a whole
+        // playlist copied into another goes in order, 100 at a time.
+        let mut snapshot = None;
+        for (index, chunk) in uris.chunks(100).enumerate() {
+            let mut body = json!({ "uris": chunk });
+            if let Some(position) = position {
+                body["position"] = json!(position.saturating_add(index as u32 * 100));
+            }
+            let value = self
+                .write(
+                    Method::POST,
+                    &format!("/playlists/{id}/items"),
+                    &[],
+                    Some(&body),
+                )
+                .await?;
+            snapshot = Self::snapshot(value);
         }
-        let value = self
-            .write(
-                Method::POST,
-                &format!("/playlists/{id}/items"),
-                &[],
-                Some(&body),
-            )
-            .await?;
-        Ok(Self::snapshot(value))
+        Ok(snapshot)
     }
 
     pub async fn remove_playlist_items(

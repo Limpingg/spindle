@@ -709,6 +709,8 @@ fn playlist_menu_extras(ui: &mut MenuUi<'_>, app: &mut App, uri: &str) {
                 .items
                 .iter()
                 .filter_map(crate::api::models::PlaylistItem::playable)
+                // Files on the computer have no Spotify URI to add.
+                .filter(|item| !item.uri().starts_with("spotify:local:"))
                 .cloned()
                 .collect()
         })
@@ -723,9 +725,16 @@ fn playlist_menu_extras(ui: &mut MenuUi<'_>, app: &mut App, uri: &str) {
             add_uris: Vec::new(),
         }));
     }
-    if !SIDEBAR_MENU.with(std::cell::Cell::get) {
+    // The sidebar shows pins only for playlists in the library, so Pin is
+    // offered for those alone.
+    let in_library = app
+        .library
+        .playlists
+        .get()
+        .is_some_and(|playlists| playlists.iter().any(|playlist| playlist.id == id));
+    let pinned = app.settings.library_pins().iter().any(|held| held == uri);
+    if !SIDEBAR_MENU.with(std::cell::Cell::get) && (in_library || pinned) {
         let mut pins = app.settings.library_pins();
-        let pinned = pins.iter().any(|held| held == uri);
         let (icon, label) = if pinned {
             (Icon::PinOff, gettext(locale, "Unpin playlist"))
         } else {
@@ -1096,6 +1105,9 @@ pub(crate) fn row_picker(app: &mut App, ctx: &egui::Context) {
     let palette = app.palette;
     let query_id = egui::Id::unique("row-picker-query");
     let before = app.actions.len();
+    // The first frame it shows: a tap delivers press and release in one
+    // frame, and that press opened it.
+    let first_frame = ctx.data(|data| data.get_temp::<String>(query_id).is_none());
     let area = egui::Area::new(egui::Id::unique("row-picker"))
         .order(egui::Order::Foreground)
         .fixed_pos(at)
@@ -1112,9 +1124,8 @@ pub(crate) fn row_picker(app: &mut App, ctx: &egui::Context) {
                 ui.data_mut(|data| data.insert_temp(query_id, query));
             });
         });
-    // The click that opened it registers on release, so a press outside
-    // is always a later one.
-    let pressed_outside = ctx.input(|input| input.pointer.any_pressed())
+    let pressed_outside = !first_frame
+        && ctx.input(|input| input.pointer.any_pressed())
         && !area.response.contains_pointer();
     let escape = ctx.input(|input| input.key_pressed(egui::Key::Escape));
     let picked = app.actions.len() > before;
@@ -1129,11 +1140,15 @@ pub(crate) fn row_picker(app: &mut App, ctx: &egui::Context) {
 /// most recently used.
 fn pick_playlist(app: &mut App, items: &[PlayableItem], id: &str, name: &str, holds: bool) {
     match items {
-        [item] if holds => app.actions.push(Action::UpdatePlaylists {
-            item: Box::new(item.clone()),
-            add: Vec::new(),
-            remove: vec![id.to_string()],
-        }),
+        // Taking a song out does not make the playlist the one to add to.
+        [item] if holds => {
+            app.actions.push(Action::UpdatePlaylists {
+                item: Box::new(item.clone()),
+                add: Vec::new(),
+                remove: vec![id.to_string()],
+            });
+            return;
+        }
         _ => app.actions.push(Action::AddToPlaylist {
             playlist_id: id.to_string(),
             playlist_name: name.to_string(),
@@ -1604,13 +1619,14 @@ pub fn context_menu_items(
         }
         // Spindle: as in Spotify's menu, the playlist goes private or
         // public in one click.
+        // Spotify keeps a collaborative playlist private: no Make public.
         let public = playlist.public.unwrap_or(false);
         let (icon, label) = if public {
             (Icon::Lock, gettext(locale, "Make private"))
         } else {
             (Icon::Globe, gettext(locale, "Make public"))
         };
-        if menu_item(ui, &palette, Some(icon), &label) {
+        if (public || !playlist.collaborative) && menu_item(ui, &palette, Some(icon), &label) {
             app.actions.push(Action::UpdatePlaylist {
                 id: playlist.id.clone(),
                 name: playlist.name.clone(),
