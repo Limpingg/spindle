@@ -97,7 +97,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // Spindle: the window is the gutter between rounded panes.
     ui.painter()
         .rect_filled(ui.max_rect(), 0.0, app.palette.gutter());
-    // Spindle: drawn first so it sits under the player bar.
+    // Spindle: drawn first so they sit under the player bar, the
+    // listening line lowest.
+    player_bar::listening_strip(app, ui);
     player_bar::connect_strip(app, ui);
     player_bar::show(app, ui);
     if app.lyrics_fullscreen.is_some() {

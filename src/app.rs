@@ -1011,6 +1011,8 @@ pub struct App {
     /// Spindle: whether Soloist played on the last pass, to notice a fall
     /// back to the built-in player.
     was_on_soloist: bool,
+    /// Spindle: songs and time played, for the line across the bottom.
+    pub(crate) listened: crate::listening::Listening,
     /// Spindle: the wall clock at the last pass, and the last wake handled.
     last_pass_wall: Option<std::time::SystemTime>,
     woke_at: Option<Instant>,
@@ -1377,7 +1379,9 @@ impl App {
             .unwrap_or(Page::Home);
 
         let palette = settings.fixed_palette().unwrap_or_else(Palette::dark);
+        let listened = crate::listening::Listening::load(Some(dirs.state.join("listening.json")));
         let mut app = Self {
+            listened,
             custom_themes: theme::Catalog::default(),
             storage_usage: crate::storage::Usage::default(),
             clearing_audio_cache: false,
@@ -6221,6 +6225,28 @@ impl App {
         self.handle_sleep(ctx);
         self.note_soloist_fallback();
         self.save_memory(ctx);
+        self.count_listening(false);
+    }
+
+    /// Spindle: adds the time the song playing has played since the last
+    /// look, and writes the counts now and then (at once with `now`).
+    fn count_listening(&mut self, now: bool) {
+        let playing = self.now_playing();
+        let today = crate::listening::today();
+        self.listened.look(
+            playing.as_ref().map(|now| (now.uri.as_str(), now.playing)),
+            &today,
+        );
+        if self.offline {
+            return;
+        }
+        if let Some(text) = self.listened.to_save(now) {
+            self.files.write(
+                &self.dirs.state.join("listening.json"),
+                text,
+                fastframe_file::Access::Default,
+            );
+        }
     }
 
     /// Spindle: the memory saver's budget, and letting go of artwork and
@@ -16628,6 +16654,7 @@ impl App {
             self.settings_dirty = true;
         }
         self.save_state();
+        self.count_listening(true);
         self.flush_files();
         self.backend.shutdown();
     }

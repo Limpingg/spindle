@@ -410,6 +410,21 @@ Nick's list for 1.0, all of it but Apple notarization:
   and leaves the files unsigned. The release notes drop the SmartScreen
   advice once signing is on. Never tried with a real account yet.
 
+## Listening line (1.0.1, 2026-12-10)
+
+Nick asked for a tracker of songs and minutes, for the session and
+overall, as text across the bottom of the app. src/listening.rs counts
+time while a song plays (any device Spindle shows, 35 s at most per look
+so a sleep adds nothing) and a song once it has played 30 s; totals by
+local date (jiff) in `listening.json` in the state folder, written through
+`App::files` every minute and at shutdown, never in demo. Field
+`App::listened` (`plays` and `listening` were taken: upstream's
+history.rs keeps the last 500 local plays for Recently played).
+`player_bar::listening_strip`, a 20 px panel under the connect strip:
+This session, Today, the year, All time; pieces drop from the right when
+the window is narrow. Setting `listening_line` (Playback rows index 19)
+defaults to on, off under cfg(test) so layout tests keep their sizes.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

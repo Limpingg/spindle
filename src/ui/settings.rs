@@ -872,6 +872,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 "Holds less artwork in memory. On by itself on computers with 8 GB of RAM or less.",
             ),
         ),
+        // Spindle: index 19.
+        RowText::new(
+            gettext(locale, "Listening line"),
+            gettext(
+                locale,
+                "Songs and time played this session, today, this year and in all, across the bottom of the window.",
+            ),
+        ),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
         playback_rows[index].available &= built_in;
@@ -1136,6 +1144,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     .unwrap_or_else(crate::lean::small_ram);
                 if widgets::switch(ui, &palette, &label, &mut on).changed() {
                     app.settings.memory_saver = Some(on);
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[19], |ui| {
+                let label = gettext(locale, "Listening line");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.listening_line)
+                    .changed()
+                {
                     changed = true;
                 }
             });

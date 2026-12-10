@@ -85,6 +85,84 @@ fn strip_colors(palette: &theme::Palette) -> (egui::Color32, egui::Color32) {
     }
 }
 
+/// Spindle: a quiet line across the very bottom of the window with the
+/// songs and time played this session, today, this year and in all
+/// (src/listening.rs). Pieces that do not fit a narrow window drop from
+/// the right.
+pub fn listening_strip(app: &mut App, ui: &mut egui::Ui) {
+    if !app.settings.listening_line {
+        return;
+    }
+    let palette = app.palette;
+    let locale = app.locale;
+    let today = crate::listening::today();
+    let year = today.get(..4).unwrap_or("").to_string();
+    let tally = |tally: crate::listening::Tally| {
+        let songs = if tally.songs == 1 {
+            gettext(locale, "1 song").into_owned()
+        } else {
+            // Translators: {count} is a number of songs.
+            gettext(locale, "{count} songs")
+                .replace("{count}", &crate::listening::thousands(u64::from(tally.songs)))
+        };
+        format!("{songs}, {}", crate::listening::time(tally.ms))
+    };
+    let pieces = [
+        (gettext(locale, "This session").into_owned(), tally(app.listened.session())),
+        (gettext(locale, "Today").into_owned(), tally(app.listened.day(&today))),
+        (year, tally(app.listened.year(&today))),
+        (gettext(locale, "All time").into_owned(), tally(app.listened.all())),
+    ];
+    egui::Panel::bottom("listening-strip")
+        .exact_size(20.0)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Frame::new().inner_margin(Margin::symmetric(16, 0)))
+        .show(ui, |ui| {
+            let label_font = theme::regular(11.5);
+            let value_font = theme::medium(11.5);
+            let gap = 20.0;
+            let room = ui.available_width();
+            // The pieces that fit, in order.
+            let mut shown = Vec::new();
+            let mut width = 0.0;
+            for (label, value) in &pieces {
+                let label_galley =
+                    ui.painter()
+                        .layout_no_wrap(label.clone(), label_font.clone(), palette.secondary);
+                let value_galley =
+                    ui.painter()
+                        .layout_no_wrap(value.clone(), value_font.clone(), palette.text);
+                let piece = label_galley.size().x + 6.0 + value_galley.size().x;
+                let next = width + if shown.is_empty() { 0.0 } else { gap } + piece;
+                if next > room {
+                    break;
+                }
+                width = next;
+                shown.push((label_galley, value_galley));
+            }
+            let rect = ui.max_rect();
+            let mut x = rect.center().x - width / 2.0;
+            let painter = ui.painter();
+            for (index, (label, value)) in shown.into_iter().enumerate() {
+                if index > 0 {
+                    x += gap;
+                }
+                let y = rect.center().y - label.size().y / 2.0;
+                let label_width = label.size().x;
+                painter.galley(egui::pos2(x, y), label, palette.secondary);
+                x += label_width + 6.0;
+                let value_width = value.size().x;
+                painter.galley(egui::pos2(x, y), value, palette.text);
+                x += value_width;
+            }
+            ui.allocate_rect(rect, egui::Sense::hover()).on_hover_text(gettext(
+                locale,
+                "Songs count once they play 30 seconds, as Spotify counts a play. Counted on this computer since Spindle 1.0.1, wherever the music plays.",
+            ));
+        });
+}
+
 pub fn connect_strip(app: &mut App, ui: &mut egui::Ui) {
     let jam = matches!(app.jam, crate::model::JamState::Live(_));
     let remote = app

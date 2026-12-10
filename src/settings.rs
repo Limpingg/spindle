@@ -289,6 +289,9 @@ pub struct Settings {
     /// Spindle: the memory saver (src/lean.rs). None follows the computer:
     /// on with 8 GB of RAM or less.
     pub memory_saver: Option<bool>,
+    /// Spindle: the line across the bottom of the window with the songs and
+    /// time played this session, today, this year and in all.
+    pub listening_line: bool,
     pub gapless: bool,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
@@ -539,6 +542,8 @@ impl Default for Settings {
             recent_playlists: Vec::new(),
             row_plus: true,
             memory_saver: None,
+            // Off in tests, whose layouts measure the window without it.
+            listening_line: !cfg!(test),
             gapless: true,
             audio_device: None,
             local_files_folder: None,

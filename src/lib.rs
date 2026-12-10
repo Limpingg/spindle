@@ -11,6 +11,7 @@ pub mod hotkeys;
 pub mod sleep;
 /// Spindle: the memory saver and letting go of memory while unseen.
 pub mod lean;
+pub mod listening;
 #[cfg(target_os = "linux")]
 pub mod appearance;
 pub mod auth;
