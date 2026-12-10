@@ -295,6 +295,9 @@ pub struct Settings {
     /// Spindle: the listening counts sit at the foot of the sidebar instead
     /// of across the bottom of the window.
     pub listening_in_sidebar: bool,
+    /// Spindle: keyboard shortcuts the listener changed, by command id
+    /// (src/shortcuts.rs); an empty value leaves a command without a key.
+    pub key_bindings: std::collections::BTreeMap<String, String>,
     pub gapless: bool,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
@@ -548,6 +551,7 @@ impl Default for Settings {
             // Off in tests, whose layouts measure the window without it.
             listening_line: !cfg!(test),
             listening_in_sidebar: false,
+            key_bindings: std::collections::BTreeMap::new(),
             gapless: true,
             audio_device: None,
             local_files_folder: None,

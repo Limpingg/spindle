@@ -5,30 +5,9 @@
 
 use crate::model::Action;
 
-/// What each key does: the key, then the action it pushes.
-#[cfg(any(windows, target_os = "macos"))]
-const KEYS: [(global_hotkey::hotkey::Code, fn() -> Action); 5] = {
-    use global_hotkey::hotkey::Code;
-    [
-        // macOS keeps Control+Option+Space for switching input sources.
-        #[cfg(windows)]
-        (Code::Space, || Action::TogglePlay),
-        #[cfg(target_os = "macos")]
-        (Code::KeyP, || Action::TogglePlay),
-        (Code::ArrowRight, || Action::Next),
-        (Code::ArrowLeft, || Action::Previous),
-        (Code::ArrowUp, || Action::VolumeBy(5)),
-        (Code::ArrowDown, || Action::VolumeBy(-5)),
-    ]
-};
-
 /// The label Settings shows for the keys.
-#[cfg(not(target_os = "macos"))]
 pub const DESCRIPTION: &str =
-    "Ctrl+Alt+Space plays or pauses, Ctrl+Alt+Right and Left skip, Ctrl+Alt+Up and Down change the volume. They work while a game has the focus.";
-#[cfg(target_os = "macos")]
-pub const DESCRIPTION: &str =
-    "Control+Option+P plays or pauses, Control+Option+Right and Left skip, Control+Option+Up and Down change the volume. They work while a game has the focus.";
+    "Keys that play, skip and change the volume while a game has the focus. Choose them under Keyboard shortcuts.";
 
 /// What wakes the app when a key is pressed: its event loop waker, which
 /// also ends the tray's long sleep (a repaint request alone does not).
@@ -43,6 +22,9 @@ pub struct Hotkeys {
     /// Setting up failed once this run: not tried again on every pass.
     #[cfg(any(windows, target_os = "macos"))]
     failed: bool,
+    /// The bindings the keys were registered with, so a change re-registers.
+    #[cfg(any(windows, target_os = "macos"))]
+    registered: Vec<String>,
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -62,9 +44,21 @@ impl Hotkeys {
 
     /// Turns the keys on or off. Must run on the thread with the window's
     /// event loop (the app's own), which delivers the key messages.
-    pub fn set(&mut self, enabled: bool) {
+    pub fn set(
+        &mut self,
+        enabled: bool,
+        overrides: &std::collections::BTreeMap<String, String>,
+    ) {
         #[cfg(any(windows, target_os = "macos"))]
         {
+            let wanted: Vec<String> = crate::shortcuts::GAME
+                .iter()
+                .map(|command| crate::shortcuts::binding(overrides, command).to_string())
+                .collect();
+            // Changed keys let go of the old ones first.
+            if self.on.is_some() && wanted != self.registered {
+                self.release();
+            }
             if !enabled {
                 // Turning the setting off and on again tries once more.
                 self.failed = false;
@@ -73,17 +67,23 @@ impl Hotkeys {
                 return;
             }
             if !enabled {
-                if let Some(on) = self.on.take() {
-                    let keys: Vec<_> = on.keys.iter().map(|(key, _)| *key).collect();
-                    let _ = on.manager.unregister_all(&keys);
-                }
+                self.release();
                 return;
             }
-            self.on = register(self.wake.clone());
+            self.on = register(self.wake.clone(), &wanted);
+            self.registered = wanted;
             self.failed = self.on.is_none();
         }
         #[cfg(not(any(windows, target_os = "macos")))]
-        let _ = enabled;
+        let _ = (enabled, overrides);
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    fn release(&mut self) {
+        if let Some(on) = self.on.take() {
+            let keys: Vec<_> = on.keys.iter().map(|(key, _)| *key).collect();
+            let _ = on.manager.unregister_all(&keys);
+        }
     }
 
     /// The actions of the keys pressed since the last call.
@@ -107,8 +107,8 @@ impl Hotkeys {
 }
 
 #[cfg(any(windows, target_os = "macos"))]
-fn register(wake: Option<Wake>) -> Option<On> {
-    use global_hotkey::hotkey::{HotKey, Modifiers};
+fn register(wake: Option<Wake>, bindings: &[String]) -> Option<On> {
+    use global_hotkey::hotkey::HotKey;
     use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager};
     use std::sync::{Mutex, OnceLock, mpsc};
 
@@ -140,10 +140,13 @@ fn register(wake: Option<Wake>) -> Option<On> {
             return None;
         }
     };
-    let mods = Modifiers::CONTROL | Modifiers::ALT;
     let mut keys = Vec::new();
-    for (code, action) in KEYS {
-        let key = HotKey::new(Some(mods), code);
+    for (command, binding) in crate::shortcuts::GAME.iter().zip(bindings) {
+        let action = command.action;
+        let Some(key) = crate::shortcuts::global(binding).and_then(|text| text.parse::<HotKey>().ok())
+        else {
+            continue;
+        };
         // A key another app already holds stays with it; the rest work.
         match manager.register(key) {
             Ok(()) => keys.push((key, action)),

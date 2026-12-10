@@ -1251,6 +1251,107 @@ pub async fn user_profile(session: &Session, user_id: &str) -> Option<UserProfil
     Some(profile_from_json(&json))
 }
 
+/// Spindle: one entry on a profile page: a playlist, an artist or a person.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileItem {
+    pub uri: String,
+    pub name: String,
+    pub image_url: Option<String>,
+    /// Followers, for a person or an artist.
+    pub followers: Option<u64>,
+    /// The owner, for a playlist.
+    pub owner: Option<String>,
+}
+
+/// Spindle: a person's profile as Spotify's own apps show it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileView {
+    pub uri: String,
+    pub name: String,
+    pub image_url: Option<String>,
+    pub followers: Option<u64>,
+    pub following: Option<u64>,
+    pub public_playlists: Option<u64>,
+    /// Whether the signed-in account follows them, when Spotify says.
+    pub followed: Option<bool>,
+    pub playlists: Vec<ProfileItem>,
+    pub artists: Vec<ProfileItem>,
+    pub follower_people: Vec<ProfileItem>,
+    pub following_people: Vec<ProfileItem>,
+}
+
+/// Spindle: a profile page's reads, from the view Spotify's clients read:
+/// the profile with up to 50 playlists and 10 recently played artists,
+/// then who follows them and whom they follow (each left empty when it
+/// fails).
+pub async fn profile_view(session: &Session, user_id: &str) -> anyhow::Result<ProfileView> {
+    let bytes = session
+        .spclient()
+        .get_user_profile(user_id, Some(50), Some(10))
+        .await?;
+    let json: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let mut view = profile_view_from_json(&json, user_id);
+    let people = |bytes: Option<Vec<u8>>| -> Vec<ProfileItem> {
+        bytes
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .map(|json| profile_items(json.get("profiles")))
+            .unwrap_or_default()
+    };
+    let (followers, following) = tokio::join!(
+        session.spclient().get_user_followers(user_id),
+        session.spclient().get_user_following(user_id)
+    );
+    view.follower_people = people(followers.ok().map(|bytes| bytes.to_vec()));
+    view.following_people = people(following.ok().map(|bytes| bytes.to_vec()));
+    Ok(view)
+}
+
+fn profile_view_from_json(json: &serde_json::Value, user_id: &str) -> ProfileView {
+    let text = |key: &str| {
+        json.get(key)
+            .and_then(|value| value.as_str())
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    let number = |key: &str| json.get(key).and_then(serde_json::Value::as_u64);
+    ProfileView {
+        uri: text("uri").unwrap_or_else(|| format!("spotify:user:{user_id}")),
+        name: text("name").unwrap_or_else(|| user_id.to_string()),
+        image_url: text("image_url"),
+        followers: number("followers_count"),
+        following: number("following_count"),
+        public_playlists: number("total_public_playlists_count"),
+        followed: json.get("is_following").and_then(serde_json::Value::as_bool),
+        playlists: profile_items(json.get("public_playlists")),
+        artists: profile_items(json.get("recently_played_artists")),
+        follower_people: Vec::new(),
+        following_people: Vec::new(),
+    }
+}
+
+fn profile_items(list: Option<&serde_json::Value>) -> Vec<ProfileItem> {
+    let Some(list) = list.and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|item| {
+            let text = |key: &str| {
+                item.get(key)
+                    .and_then(|value| value.as_str())
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+            };
+            Some(ProfileItem {
+                uri: text("uri")?,
+                name: text("name")?,
+                image_url: text("image_url"),
+                followers: item.get("followers_count").and_then(serde_json::Value::as_u64),
+                owner: text("owner_name"),
+            })
+        })
+        .collect()
+}
+
 /// Reads the name and avatar out of a profile view answer.
 fn profile_from_json(json: &serde_json::Value) -> UserProfile {
     let text = |key: &str| {
@@ -2569,7 +2670,22 @@ mod tests {
     }
 
     #[test]
-fn a_jam_answer_gives_its_id_link_and_members() {
+fn a_profile_answer_gives_its_shelves() {
+        let body = r#"{"uri":"spotify:user:josh","name":"Josh Enleft","image_url":"https://i/1","followers_count":17,"following_count":181,"total_public_playlists_count":29,"is_following":true,"public_playlists":[{"uri":"spotify:playlist:a","name":"Venna Complete","image_url":"https://i/2","owner_name":"Josh Enleft"},{"name":"no uri"}],"recently_played_artists":[{"uri":"spotify:artist:b","name":"Drake","followers_count":5}]}"#;
+        let json: serde_json::Value = serde_json::from_str(body).unwrap();
+        let view = profile_view_from_json(&json, "josh");
+        assert_eq!(view.name, "Josh Enleft");
+        assert_eq!(view.followers, Some(17));
+        assert_eq!(view.following, Some(181));
+        assert_eq!(view.public_playlists, Some(29));
+        assert_eq!(view.followed, Some(true));
+        assert_eq!(view.playlists.len(), 1);
+        assert_eq!(view.playlists[0].owner.as_deref(), Some("Josh Enleft"));
+        assert_eq!(view.artists[0].name, "Drake");
+    }
+
+    #[test]
+    fn a_jam_answer_gives_its_id_link_and_members() {
         let body = r#"{"session_id":"abc","join_session_token":"tok123","join_session_url":"https://x/sessions/join/tok123","session_members":[{"username":"nick","display_name":"nick"},{"username":"tyler1","display_name":""}],"is_session_owner":true}"#;
         let jam = parse_jam(body).unwrap();
         assert_eq!(jam.id, "abc");

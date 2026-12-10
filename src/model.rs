@@ -127,6 +127,8 @@ pub enum Page {
     Radio(String),
     Queue,
     Settings,
+    /// Spindle: a person's profile, by user id.
+    Profile(String),
 }
 
 impl Page {
@@ -148,6 +150,7 @@ impl Page {
             Page::Radio(seed) => format!("radio:{seed}"),
             Page::Queue => "queue".into(),
             Page::Settings => "settings".into(),
+            Page::Profile(id) => format!("profile:{id}"),
         }
     }
 
@@ -171,6 +174,7 @@ impl Page {
                     "album" => Page::Album(id.into()),
                     "artist" => Page::Artist(id.into()),
                     "show" => Page::Show(id.into()),
+                    "profile" => Page::Profile(id.into()),
                     "radio" if crate::util::station_uri(id).is_some() => Page::Radio(id.into()),
                     _ => return None,
                 }
@@ -189,6 +193,8 @@ impl Page {
             "album" => Page::Album(id),
             "artist" => Page::Artist(id),
             "show" => Page::Show(id),
+            // Spindle: a person opens their profile.
+            "user" if parts.next().is_none() => Page::Profile(id),
             _ => return None,
         })
     }
@@ -1137,6 +1143,11 @@ pub enum Dialog {
     Shortcuts,
     /// Spindle: songs and time played, from the profile menu.
     ListeningStats,
+    /// Spindle: the editor for the app's keys and the game keys.
+    EditShortcuts,
+    /// Spindle: who shares the playlist with this id, and how many songs
+    /// each added.
+    SharedWith(String),
     /// The signed-in account is not Premium, so nothing will play.
     PremiumNeeded,
     /// Introduce personal Spotify apps to eligible listeners once.

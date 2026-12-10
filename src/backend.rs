@@ -974,6 +974,8 @@ pub enum Command {
     EndJam(String, Option<String>),
     /// Spindle: reads the running Jam for who is in it, never starting one.
     CheckJam,
+    /// Spindle: a person's profile page, by user id.
+    Profile(String),
     /// Read Spotify's play counts for an album's songs or an artist's
     /// popular songs, by the album's or the artist's URI.
     PlayCounts {
@@ -1206,6 +1208,11 @@ pub enum Event {
     JamStarted(Result<session_reads::JamSession, String>),
     /// Spindle: the running Jam, or `None` when it ended elsewhere.
     JamChecked(Result<Option<session_reads::JamSession>, String>),
+    /// Spindle: a profile page's reads.
+    Profile {
+        id: String,
+        result: Result<session_reads::ProfileView, String>,
+    },
     /// Spindle: the Jam ended, or why ending it failed.
     JamEnded(Result<(), String>),
     /// A user id resolved to a display name and avatar (each `None` when
@@ -2981,6 +2988,7 @@ impl Worker {
                 Command::StartJam(device) => self.start_jam(device),
                 Command::EndJam(id, device) => self.end_jam(id, device),
                 Command::CheckJam => self.check_jam(),
+                Command::Profile(id) => self.fetch_profile(id),
                 Command::PlayCounts { uri, generation } => self.fetch_play_counts(uri, generation),
                 Command::FriendActivity(generation) => self.fetch_friend_activity(generation),
                 Command::LoadLikedSongsCache { generation } => {
@@ -5314,6 +5322,35 @@ impl Worker {
                 log::warn!("jam: did not start: {error}");
             }
             let _ = events.send(Event::JamStarted(result));
+            waker.wake();
+        });
+    }
+
+    fn fetch_profile(&self, id: String) {
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        let Some(engine) = self.engine.clone() else {
+            let _ = events.send(Event::Profile {
+                id,
+                result: Err("Profiles need playback enabled.".into()),
+            });
+            waker.wake();
+            return;
+        };
+        tokio::spawn(async move {
+            let result = match tokio::time::timeout(
+                Duration::from_secs(15),
+                session_reads::profile_view(engine.session(), &id),
+            )
+            .await
+            {
+                Ok(result) => result.map_err(|error| format!("{error:#}")),
+                Err(_) => Err("Spotify took too long to answer.".into()),
+            };
+            if let Err(error) = &result {
+                log::warn!("profile: {id} did not load: {error}");
+            }
+            let _ = events.send(Event::Profile { id, result });
             waker.wake();
         });
     }

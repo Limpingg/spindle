@@ -35,6 +35,9 @@ pub(super) struct Hero<'a> {
     pub byline: Vec<(String, Option<Page>)>,
     /// A tooltip for the byline entry at an index
     pub byline_tooltip: Option<(usize, String)>,
+    /// Spindle: the byline entry, by index, that lists who shares the
+    /// playlist with this id ("nick and 2 others").
+    pub shared_with: Option<(usize, String)>,
     /// The owner's picture, drawn before the byline's first entry. A hero
     /// without an owner, an album or an artist say, draws nothing.
     pub avatar: Option<Avatar>,
@@ -194,7 +197,23 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
                     if index > 0 {
                         theme::text(ui, "•", theme::regular(13.5), palette.secondary);
                     }
+                    let shared = hero
+                        .shared_with
+                        .as_ref()
+                        .filter(|(at, _)| *at == index)
+                        .map(|(_, id)| id.clone());
                     let response = match page {
+                        _ if shared.is_some() => {
+                            let response =
+                                theme::link(ui, text, theme::semibold(13.5), palette.text);
+                            if response.clicked()
+                                && let Some(id) = shared
+                            {
+                                app.actions
+                                    .push(Action::ShowDialog(crate::model::Dialog::SharedWith(id)));
+                            }
+                            response
+                        }
                         Some(page) => {
                             let response =
                                 theme::link(ui, text, theme::semibold(13.5), palette.text);
@@ -2883,7 +2902,14 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
             let owner_id = playlist.owner.id.as_deref();
             let others = other_adders(owner_id, &page.contributors, &user_id);
             let made_together = playlist.collaborative || !others.is_empty();
-            let mut byline = vec![(owner_name(app, playlist).to_string(), None)];
+            // Spindle: the owner's name opens their profile.
+            let mut byline = vec![(
+                owner_name(app, playlist).to_string(),
+                owner_id
+                    .filter(|owner| !spotify_owned(Some(owner)))
+                    .map(|owner| Page::Profile(owner.to_string())),
+            )];
+            let mut shared_with = None;
             if let Some(saves) = playlist.followers.as_ref().map(|followers| followers.total) {
                 byline.push((saves_text(app.locale, saves), None));
             }
@@ -2892,6 +2918,7 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
                     .iter()
                     .filter_map(|id| app.user_names.get(*id)?.clone())
                     .collect();
+                shared_with = Some((byline.len(), id.to_string()));
                 byline.push((contributors_text(app.locale, &named, others.len()), None));
             }
             let count_text = if page.items.is_complete() {
@@ -2912,7 +2939,7 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
             // is no collaborative playlist anyone could add to.
             let collaborative =
                 playlist.collaborative || (made_together && !spotify_owned(owner_id));
-            playlist_hero(app, ui, playlist, images, byline, collaborative);
+            playlist_hero(app, ui, playlist, images, byline, collaborative, shared_with);
             let owned = playlist.owned_by(&user_id);
             let saved = app.is_saved(&playlist.uri).unwrap_or(false);
             let needle = page.filter.trim().to_lowercase();
@@ -3262,7 +3289,7 @@ fn playlist_loading_hero(app: &mut App, ui: &mut egui::Ui, playlist: &Playlist) 
     if count > 0 {
         byline.push((song_count(app.locale, count), None));
     }
-    playlist_hero(app, ui, playlist, images, byline, playlist.collaborative);
+    playlist_hero(app, ui, playlist, images, byline, playlist.collaborative, None);
 }
 
 fn playlist_hero<'a>(
@@ -3272,6 +3299,7 @@ fn playlist_hero<'a>(
     images: HeroImages<'a>,
     byline: Vec<(String, Option<Page>)>,
     collaborative: bool,
+    shared_with: Option<(usize, String)>,
 ) {
     // The slot always shows: the official app draws the placeholder circle
     // as soon as the page opens, before (and instead of) a picture.
@@ -3304,6 +3332,7 @@ fn playlist_hero<'a>(
             description: playlist.description.clone(),
             byline,
             byline_tooltip: None,
+            shared_with,
             avatar,
             round: false,
         },
@@ -3444,6 +3473,7 @@ fn album_hero(
             description: None,
             byline,
             byline_tooltip,
+            shared_with: None,
             avatar: None,
             round: false,
         },
@@ -3532,6 +3562,7 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
             description: None,
             byline: vec![(user, None), (count_text, None)],
             byline_tooltip: None,
+            shared_with: None,
             avatar: None,
             round: false,
         },
@@ -3934,6 +3965,7 @@ mod tests {
                                 description: Some(description.into()),
                                 byline: Vec::new(),
                                 byline_tooltip: None,
+                                shared_with: None,
                                 avatar: None,
                                 round: false,
                             },

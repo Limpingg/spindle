@@ -236,7 +236,14 @@ fn row(
                 |ui| {
                     let name =
                         theme::text(ui, &friend.user_name, theme::semibold(13.5), palette.text)
-                            .interact(Sense::click());
+                            .interact(Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    // Spindle: the name opens their profile, as in Spotify.
+                    if name.clicked()
+                        && let Some(id) = crate::util::uri_id(&friend.user_uri)
+                    {
+                        action = Some(Action::Open(Page::Profile(id.to_string())));
+                    }
                     parts.person.push(name);
                 },
                 |ui| {
@@ -375,6 +382,11 @@ fn menus(app: &mut App, friend: &FriendActivity, parts: &RowParts) {
                     follow: false,
                 });
             }
+            if let Some(id) = crate::util::uri_id(&friend.user_uri)
+                && widgets::menu_item(ui, &palette, Some(Icon::User), &gettext(locale, "Open profile"))
+            {
+                app.actions.push(Action::Open(Page::Profile(id.to_string())));
+            }
             if let Some(url) = &profile {
                 if widgets::menu_item(
                     ui,
@@ -390,7 +402,7 @@ fn menus(app: &mut App, friend: &FriendActivity, parts: &RowParts) {
                     ui,
                     &palette,
                     Some(Icon::ExternalLink),
-                    &gettext(locale, "Open profile in Spotify (block or report there)"),
+                    &gettext(locale, "Block or report on Spotify's website"),
                 ) {
                     ui.ui().ctx().open_url(egui::OpenUrl::new_tab(url));
                 }

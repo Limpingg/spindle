@@ -39,6 +39,39 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     let editing_text = ctx.text_edit_focused();
     let songs_picked = app.picked_rows(app.page()).is_some();
     let mut actions = Vec::new();
+    // Spindle: a key being chosen in the shortcuts editor takes the press.
+    if !matches!(app.dialog, Some(Dialog::EditShortcuts)) {
+        app.capturing_key = None;
+    }
+    if let Some(id) = app.capturing_key {
+        capture(app, ctx, id);
+        return;
+    }
+    // Spindle: the listener's own keys come first, and a command given a
+    // new key no longer answers its old one.
+    let overrides = app.settings.key_bindings.clone();
+    let dialog_open = app.dialog.is_some();
+    ctx.input_mut(|input| {
+        for command in crate::shortcuts::APP {
+            let Some(binding) = overrides.get(command.id) else {
+                continue;
+            };
+            if let Some((modifiers, key)) = crate::shortcuts::parse(binding) {
+                // A plain key is typing while a text field has the focus.
+                let plain = !(modifiers.command || modifiers.ctrl || modifiers.alt);
+                if !(plain && (editing_text || dialog_open))
+                    && input.consume_key(modifiers, key)
+                {
+                    actions.push((command.action)());
+                }
+            }
+            if !(editing_text && command.default.split('+').count() == 1)
+                && let Some((modifiers, key)) = crate::shortcuts::parse(command.default)
+            {
+                input.consume_key(modifiers, key);
+            }
+        }
+    });
     ctx.input_mut(|input| {
         // With songs picked, Shift+Q is the song list's: it queues them.
         let queue_key_is_the_lists = songs_picked
@@ -207,6 +240,60 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             app.actions.push(Action::SetLyricsFullscreen(false));
         }
     }
+}
+
+/// Spindle: the shortcuts editor waits for a key: the first one pressed
+/// (with any modifiers) becomes the command's, Escape gives up, Backspace
+/// or Delete leaves the command without a key. A key another command uses
+/// is refused with a toast.
+fn capture(app: &mut App, ctx: &egui::Context, id: &'static str) {
+    let pressed = ctx.input_mut(|input| {
+        let mut pressed = None;
+        input.events.retain(|event| match event {
+            egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                pressed = pressed.or(Some((*key, *modifiers)));
+                false
+            }
+            egui::Event::Key { .. } | egui::Event::Text(_) => false,
+            _ => true,
+        });
+        pressed
+    });
+    let Some((key, modifiers)) = pressed else {
+        return;
+    };
+    app.capturing_key = None;
+    let game = crate::shortcuts::GAME.iter().any(|command| command.id == id);
+    let commands = if game { crate::shortcuts::GAME } else { crate::shortcuts::APP };
+    let Some(command) = commands.iter().find(|command| command.id == id) else {
+        return;
+    };
+    let binding = match key {
+        Key::Escape => return,
+        Key::Backspace | Key::Delete if modifiers.is_none() => String::new(),
+        key => crate::shortcuts::record(modifiers, key),
+    };
+    if game && !binding.is_empty() && crate::shortcuts::global(&binding).is_none() {
+        app.toast(gettext(
+            app.locale,
+            "Game keys need Ctrl, Alt, Shift or Cmd, or a function key, so other apps keep their keys.",
+        ));
+        return;
+    }
+    if !binding.is_empty()
+        && let Some(other) =
+            crate::shortcuts::taken_by(&app.settings.key_bindings, commands, &binding, id)
+    {
+        app.toast(
+            // Translators: {keys} is a key combination, {command} what it does.
+            gettext(app.locale, "{keys} already does “{command}”")
+                .replace("{keys}", &crate::shortcuts::display(&binding))
+                .replace("{command}", &gettext(app.locale, other.label)),
+        );
+        return;
+    }
+    crate::shortcuts::set(&mut app.settings.key_bindings, command, Some(binding));
+    app.actions.push(Action::SettingsChanged);
 }
 
 /// Scroll the main page by a viewport, or to either end. Call after laying

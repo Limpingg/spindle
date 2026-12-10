@@ -15,6 +15,7 @@ mod line;
 pub mod login;
 mod lyrics;
 pub mod new_releases;
+mod profile;
 pub mod player_bar;
 mod prerelease;
 pub mod queue;
@@ -422,6 +423,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                                 Page::Radio(seed) => radio::radio(app, ui, &seed),
                                 Page::Queue => queue::page(app, ui),
                                 Page::Settings => settings::show(app, ui),
+                                Page::Profile(id) => profile::show(app, ui, &id),
                             }
                         });
                     if app.dialog.is_none() && !app.show_devices {

@@ -453,6 +453,28 @@ From Nick's screenshots of Spotify:
   "Spindle"); the built-in player's Connect device is "<name> (built-in)".
   Soloist takes it at its next start.
 
+Same release, after Nick's "Finish it all":
+- Profiles: `Page::Profile(user id)` (encoded "profile:<id>",
+  `Page::from_uri` takes spotify:user:<id>) drawn by ui/profile.rs with the
+  shared `collection::hero`: Public Playlists, Recently played artists,
+  Followers, Following, Follow/Following and Copy link. Data from
+  librespot's spclient `get_user_profile` (50 playlists, 10 artists),
+  `get_user_followers`, `get_user_following` (user-profile-view v3) in
+  `session_reads::profile_view`, `Command::Profile`, `App::profiles`.
+  Friend names, the friend menu, the profile menu and a playlist owner's
+  name open it.
+- Shared with: the playlist byline's "and N others" (`Hero::shared_with`)
+  opens `Dialog::SharedWith(id)`: the creator and everyone who added songs,
+  with counts from the loaded rows' added_by; a click opens the profile.
+- Shortcuts: src/shortcuts.rs lists the app commands (`APP`) and game keys
+  (`GAME`) with defaults; `settings.key_bindings` keeps only changes ("" for
+  none). keys.rs answers changed keys first and swallows a changed
+  command's default. `Dialog::EditShortcuts` (Settings > Playback >
+  Keyboard shortcuts, row index 21, or Customize in the shortcuts list)
+  records the next key press (`keys::capture`); game keys need a modifier
+  or an F key and are re-registered when they change (`Hotkeys::set` takes
+  the bindings; while one is being chosen they let go).
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

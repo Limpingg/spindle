@@ -21,20 +21,30 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     // click-outside closing, and focus kept inside.
     let mut open = true;
     let done = std::cell::Cell::new(false);
+    let customize_clicked = std::cell::Cell::new(false);
     let mut builder = fastframe_ui::Dialog::new("dialog")
         .width(420.0 + 48.0)
         .padding(24.0)
         .close_button(false)
         .centered()
         .entrance(fastframe_ui::DialogEntrance::Fade);
-    if matches!(dialog, Dialog::Shortcuts) {
+    if matches!(dialog, Dialog::Shortcuts | Dialog::EditShortcuts) {
         // The shortcuts list is longer than a short window is tall. Done
         // sits in the dialog's footer, which stays in view while the list
         // scrolls above it.
-        builder = builder.footer(|ui| {
+        let customize = matches!(dialog, Dialog::Shortcuts);
+        let (done, customize_clicked) = (&done, &customize_clicked);
+        builder = builder.footer(move |ui| {
             buttons(ui, |ui| {
                 if theme::pill_button(ui, &palette, &gettext(locale, "Done"), true).clicked() {
                     done.set(true);
+                }
+                // Spindle: the keys can be changed from the list of them.
+                if customize
+                    && theme::pill_button(ui, &palette, &gettext(locale, "Customize"), false)
+                        .clicked()
+                {
+                    customize_clicked.set(true);
                 }
             });
         });
@@ -63,6 +73,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::CreateFolder { .. } => create_folder(app, ui),
                 Dialog::Jam => super::jam::dialog(app, ui),
                 Dialog::ListeningStats => listening_stats(app, ui),
+                Dialog::EditShortcuts => edit_shortcuts(app, ui),
+                Dialog::SharedWith(id) => shared_with(app, ui, &id),
                 Dialog::EditPlaylist { .. } => edit_playlist(app, ui),
                 Dialog::ConfirmDeletePlaylist { id, name, owned } => {
                     theme::text(
@@ -231,7 +243,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if let Some(surface) = &response.response {
         app.dialog_rect = Some(surface.rect);
     }
-    if response.closed || !open || done.get() {
+    if customize_clicked.get() {
+        app.actions.push(Action::ShowDialog(Dialog::EditShortcuts));
+    } else if response.closed || !open || done.get() {
         app.actions.push(Action::CloseDialog);
     }
 }
@@ -901,5 +915,225 @@ fn listening_stats(app: &mut App, ui: &mut egui::Ui) {
         if theme::pill_button(ui, &palette, &gettext(locale, "Done"), true).clicked() {
             app.actions.push(Action::CloseDialog);
         }
+    });
+}
+
+/// Spindle: who shares a playlist, as Spotify lists them: the creator, then
+/// everyone who added songs, each with how many of the loaded songs they
+/// added. A click opens their profile.
+fn shared_with(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let me = app.user_id().unwrap_or("").to_string();
+    let Some(page) = app.playlist_pages.get(id) else {
+        app.actions.push(Action::CloseDialog);
+        return;
+    };
+    let crate::model::Loadable::Loaded(playlist) = &page.playlist else {
+        app.actions.push(Action::CloseDialog);
+        return;
+    };
+    let owner = playlist.owner.id.clone().unwrap_or_default();
+    let public = playlist.public == Some(true);
+    let mut counts: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for item in &page.items.items {
+        if let Some(adder) = item.added_by.as_ref().and_then(|by| by.id.clone()) {
+            *counts.entry(adder).or_default() += 1;
+        }
+    }
+    let mut people: Vec<String> = vec![owner.clone()];
+    for adder in page.contributors.iter().chain(counts.keys()) {
+        if !adder.is_empty() && !people.contains(adder) {
+            people.push(adder.clone());
+        }
+    }
+    let owner_name = playlist.owner_name().to_string();
+    let name_of = |person: &str| -> String {
+        if person == owner {
+            return owner_name.clone();
+        }
+        app.user_names
+            .get(person)
+            .cloned()
+            .flatten()
+            .unwrap_or_else(|| person.to_string())
+    };
+    let rows: Vec<(String, String, u32)> = people
+        .iter()
+        .map(|person| (person.clone(), name_of(person), counts.get(person).copied().unwrap_or(0)))
+        .collect();
+    ui.horizontal(|ui| {
+        theme::icon(
+            ui,
+            if public { theme::Icon::Globe } else { theme::Icon::Lock },
+            14.0,
+            palette.secondary,
+        );
+        theme::text(
+            ui,
+            if public {
+                gettext(locale, "Public Playlist")
+            } else {
+                gettext(locale, "Playlist")
+            },
+            theme::regular(13.0),
+            palette.secondary,
+        );
+    });
+    ui.add_space(4.0);
+    theme::text(ui, gettext(locale, "Shared with"), theme::bold(28.0), palette.text);
+    ui.add_space(12.0);
+    for (person, name, count) in rows {
+        let label = if person == me {
+            // Translators: {name} is the listener's own name.
+            gettext(locale, "{name} (you)").replace("{name}", &name)
+        } else {
+            name
+        };
+        let response = ui
+            .horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
+                super::jam::paint_avatar(ui, &palette, &label, rect);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    theme::text(ui, &label, theme::semibold(14.0), palette.text);
+                    if count > 0 {
+                        let added = if count == 1 {
+                            gettext(locale, "1 song added").into_owned()
+                        } else {
+                            // Translators: {count} is a number of songs.
+                            gettext(locale, "{count} songs added")
+                                .replace("{count}", &count.to_string())
+                        };
+                        theme::text(ui, added, theme::regular(12.0), palette.secondary);
+                    }
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    theme::text(
+                        ui,
+                        if person == owner {
+                            gettext(locale, "Creator")
+                        } else {
+                            gettext(locale, "Collaborator")
+                        },
+                        theme::regular(13.0),
+                        palette.secondary,
+                    );
+                });
+            })
+            .response
+            .interact(egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() && !person.is_empty() {
+            app.actions.push(Action::CloseDialog);
+            app.actions.push(Action::Open(crate::model::Page::Profile(person.clone())));
+        }
+        ui.add_space(10.0);
+    }
+    if !page.items.is_complete() {
+        theme::text(
+            ui,
+            gettext(locale, "Counts cover the songs loaded so far."),
+            theme::regular(11.5),
+            palette.secondary,
+        );
+        ui.add_space(8.0);
+    }
+    ui.add_space(8.0);
+    buttons(ui, |ui| {
+        if theme::pill_button(ui, &palette, &gettext(locale, "Done"), true).clicked() {
+            app.actions.push(Action::CloseDialog);
+        }
+    });
+}
+
+/// Spindle: every key the listener can change, the app's and the game
+/// keys, each with the key it uses now. Clicking a key waits for a new one
+/// (`keys::capture`); Reset puts the default back.
+fn edit_shortcuts(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    theme::text(ui, gettext(locale, "Keyboard shortcuts"), theme::bold(20.0), palette.text);
+    ui.add_space(4.0);
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(gettext(
+                locale,
+                "Click a key, then press the new one. Esc keeps the old key, Backspace leaves none.",
+            ))
+            .font(theme::regular(13.0))
+            .color(palette.secondary),
+        )
+        .wrap(),
+    );
+    ui.add_space(10.0);
+    let room = ui.clip_rect().bottom() - ui.cursor().top() - 1.0;
+    egui::ScrollArea::vertical()
+        .max_height(room.max(120.0))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            let section = |ui: &mut egui::Ui, title: &str| {
+                ui.add_space(6.0);
+                theme::text(ui, title, theme::bold(14.0), palette.text);
+                ui.add_space(4.0);
+            };
+            section(ui, &gettext(locale, "In Spindle"));
+            for command in crate::shortcuts::APP {
+                shortcut_row(app, ui, command);
+            }
+            if cfg!(any(windows, target_os = "macos")) {
+                ui.add_space(8.0);
+                section(ui, &gettext(locale, "In games and other apps"));
+                for command in crate::shortcuts::GAME {
+                    shortcut_row(app, ui, command);
+                }
+            }
+            ui.add_space(8.0);
+            if !app.settings.key_bindings.is_empty()
+                && theme::soft_button(ui, &palette, None, &gettext(locale, "Reset all keys"), false)
+                    .clicked()
+            {
+                app.settings.key_bindings.clear();
+                app.capturing_key = None;
+                app.actions.push(Action::SettingsChanged);
+            }
+        });
+}
+
+fn shortcut_row(app: &mut App, ui: &mut egui::Ui, command: &'static crate::shortcuts::Command) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let binding = crate::shortcuts::binding(&app.settings.key_bindings, command).to_string();
+    let changed = app.settings.key_bindings.contains_key(command.id);
+    let waiting = app.capturing_key == Some(command.id);
+    ui.horizontal(|ui| {
+        ui.set_min_height(32.0);
+        theme::text(ui, gettext(locale, command.label), theme::regular(14.0), palette.text);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if changed
+                && theme::icon_button(
+                    ui,
+                    theme::Icon::Refresh,
+                    14.0,
+                    palette.secondary,
+                    palette.text,
+                    &gettext(locale, "Reset to the default"),
+                )
+                .clicked()
+            {
+                crate::shortcuts::set(&mut app.settings.key_bindings, command, None);
+                app.actions.push(Action::SettingsChanged);
+            }
+            let label = if waiting {
+                gettext(locale, "Press a key…").into_owned()
+            } else if binding.is_empty() {
+                gettext(locale, "None").into_owned()
+            } else {
+                crate::shortcuts::display(&binding)
+            };
+            if theme::pill_button(ui, &palette, &label, waiting).clicked() {
+                app.capturing_key = if waiting { None } else { Some(command.id) };
+            }
+        });
     });
 }

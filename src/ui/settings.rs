@@ -892,6 +892,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         )
         .when(app.settings.listening_line),
+        // Spindle: index 21.
+        RowText::new(
+            gettext(locale, "Keyboard shortcuts"),
+            gettext(
+                locale,
+                "Change the keys for playback, panels and pages, and the keys that work in games.",
+            ),
+        ),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
         playback_rows[index].available &= built_in;
@@ -1165,6 +1173,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     .changed()
                 {
                     changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[21], |ui| {
+                if theme::pill_button(ui, &palette, &gettext(locale, "Customize"), false).clicked() {
+                    app.actions
+                        .push(Action::ShowDialog(crate::model::Dialog::EditShortcuts));
                 }
             });
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[20], |ui| {

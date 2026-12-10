@@ -371,7 +371,7 @@ fn avatar(ui: &mut egui::Ui, palette: &theme::Palette, name: &str, size: f32) {
 
 /// A round tile with the person's first letter: the Jam names its people
 /// but gives no pictures.
-fn paint_avatar(ui: &egui::Ui, palette: &theme::Palette, name: &str, rect: egui::Rect) {
+pub(super) fn paint_avatar(ui: &egui::Ui, palette: &theme::Palette, name: &str, rect: egui::Rect) {
     let painter = ui.painter();
     painter.circle_filled(rect.center(), rect.width() / 2.0, palette.panel);
     painter.circle_filled(rect.center(), rect.width() / 2.0 - 1.5, palette.surface_hover);

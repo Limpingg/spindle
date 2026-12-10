@@ -1011,6 +1011,10 @@ pub struct App {
     /// Spindle: whether Soloist played on the last pass, to notice a fall
     /// back to the built-in player.
     was_on_soloist: bool,
+    /// Spindle: the command whose key the shortcuts editor waits for.
+    pub(crate) capturing_key: Option<&'static str>,
+    /// Spindle: profile pages by user id.
+    pub(crate) profiles: HashMap<String, Loadable<crate::session_reads::ProfileView>>,
     /// Spindle: the device the Jam was started on (Soloist's), for ending it.
     jam_device: Option<String>,
     /// Spindle: when the Jam's people were last asked for, and whether that
@@ -1719,6 +1723,8 @@ impl App {
             },
             sleep: None,
             was_on_soloist: false,
+            capturing_key: None,
+            profiles: HashMap::new(),
             jam_device: None,
             jam_checked_at: None,
             jam_checking: false,
@@ -3406,6 +3412,19 @@ impl App {
                 Event::ArtistListeners { id, listeners } => {
                     self.artist_listeners.insert(id, listeners);
                 }
+                Event::Profile { id, result } => {
+                    let shown = matches!(self.profiles.get(&id), Some(Loadable::Loaded(_)));
+                    match result {
+                        Ok(view) => {
+                            self.profiles.insert(id, Loadable::Loaded(view));
+                        }
+                        // A reread that failed keeps the page it had.
+                        Err(error) if !shown => {
+                            self.profiles.insert(id, Loadable::Failed(error));
+                        }
+                        Err(error) => log::info!("profile: reread failed: {error}"),
+                    }
+                }
                 Event::JamChecked(result) => {
                     self.jam_checking = false;
                     // A Jam started on another device.
@@ -4170,6 +4189,8 @@ impl App {
                 }
             }
             Page::Settings => {}
+            // Spindle: opened again, a profile is read again.
+            Page::Profile(id) => self.load_profile(&id, true),
         }
     }
 
@@ -6265,7 +6286,15 @@ impl App {
     /// Spindle: turns the game keys on or off with their setting and runs
     /// the ones pressed since the last pass.
     fn handle_hotkeys(&mut self, ctx: &egui::Context) {
-        self.hotkeys.set(self.settings.global_hotkeys);
+        // Spindle: while a game key is being chosen, the old one lets go so
+        // the press reaches the editor.
+        let choosing_game_key = self
+            .capturing_key
+            .is_some_and(|id| id.starts_with("game_"));
+        self.hotkeys.set(
+            self.settings.global_hotkeys && !choosing_game_key,
+            &self.settings.key_bindings,
+        );
         let pressed = self.hotkeys.pressed();
         self.actions.extend(pressed);
         self.handle_sleep(ctx);
@@ -7481,7 +7510,22 @@ impl App {
                 }
             }
             Page::Settings => self.refresh_autostart(),
+            Page::Profile(id) => self.load_profile(&id, false),
         }
+    }
+
+    /// Spindle: reads a profile page, unless it is loading (or, without
+    /// `again`, loaded).
+    pub(crate) fn load_profile(&mut self, id: &str, again: bool) {
+        match self.profiles.get(id) {
+            Some(Loadable::Loading) => return,
+            Some(Loadable::Loaded(_)) if !again => return,
+            _ => {}
+        }
+        if !matches!(self.profiles.get(id), Some(Loadable::Loaded(_))) {
+            self.profiles.insert(id.to_string(), Loadable::Loading);
+        }
+        self.backend.send(Command::Profile(id.to_string()));
     }
 
     fn request_artist_top_tracks(&mut self, id: &str) {
@@ -10375,6 +10419,10 @@ impl App {
                     }
                     .replace("{name}", &name));
                     self.refresh_friends();
+                    // A profile on screen shows the new count.
+                    if let Page::Profile(id) = self.page().clone() {
+                        self.load_profile(&id, true);
+                    }
                 }
                 Err(error) => self.toast_error(
                     // Translators: {error} is an error message.

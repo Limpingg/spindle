@@ -605,6 +605,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ) {
                             app.actions.push(Action::Open(Page::Settings));
                         }
+                        // Spindle: your own profile page.
+                        if let Some(id) = app.user_id().map(str::to_string)
+                            && super::widgets::menu_item(
+                                ui,
+                                &palette,
+                                Some(Icon::User),
+                                &gettext(locale, "Profile"),
+                            )
+                        {
+                            app.actions.push(Action::Open(crate::model::Page::Profile(id)));
+                        }
                         // Spindle: the listening counts, wherever the line sits
                         // or when it is hidden.
                         if super::widgets::menu_item(

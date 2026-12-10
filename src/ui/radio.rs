@@ -79,6 +79,7 @@ pub fn radio(app: &mut App, ui: &mut egui::Ui, seed: &str) {
             description,
             byline,
             byline_tooltip: None,
+            shared_with: None,
             avatar: None,
             round: false,
         },
