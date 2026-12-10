@@ -1330,6 +1330,12 @@ pub enum Action {
         public: Option<bool>,
     },
     DeletePlaylist(String),
+    /// Spindle: anyone with the link may add songs (on), or only the owner
+    /// (off). Turning it on copies the link to share.
+    SetPlaylistCollaborative {
+        id: String,
+        collaborative: bool,
+    },
     Transfer(String),
     /// Send the account to a receiver found on the local network.
     ActivateReceiver(Box<crate::zeroconf::Receiver>),

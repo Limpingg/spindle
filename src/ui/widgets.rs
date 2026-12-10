@@ -721,7 +721,7 @@ fn playlist_menu_extras(ui: &mut MenuUi<'_>, app: &mut App, uri: &str) {
     if menu_item(ui, &palette, Some(Icon::Plus), &gettext(locale, "Create playlist")) {
         app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
             name: String::new(),
-            public: false,
+            public: true,
             add_uris: Vec::new(),
         }));
     }
@@ -989,7 +989,7 @@ pub(crate) fn playlist_picker(
     ) {
         app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
             name: String::new(),
-            public: false,
+            public: true,
             add_uris: items.iter().map(|item| item.uri().to_string()).collect(),
         }));
     }
@@ -1636,6 +1636,19 @@ pub fn context_menu_items(
                     .map(|d| util::strip_html(&d))
                     .unwrap_or_default(),
                 public: Some(!public),
+            });
+        }
+        // Spindle: collaboration as in Spotify. On, anyone with the link
+        // adds songs (the link is copied to send); off, only the owner.
+        let (icon, label) = if playlist.collaborative {
+            (Icon::Lock, gettext(locale, "Stop collaborating"))
+        } else {
+            (Icon::Users, gettext(locale, "Invite collaborators"))
+        };
+        if menu_item(ui, &palette, Some(icon), &label) {
+            app.actions.push(Action::SetPlaylistCollaborative {
+                id: playlist.id.clone(),
+                collaborative: !playlist.collaborative,
             });
         }
     }

@@ -8507,7 +8507,7 @@ impl App {
         let name = self.queue_playlist_name();
         self.actions.push(Action::CreatePlaylist {
             name,
-            public: false,
+            public: true,
             add_uris: uris,
         });
     }
@@ -14401,6 +14401,20 @@ impl App {
                     });
                 }
             }
+            Action::SetPlaylistCollaborative { id, collaborative } => {
+                self.playlist_busy = true;
+                if collaborative
+                    && let Some(url) = util::open_spotify_url(&format!("spotify:playlist:{id}"))
+                {
+                    ctx.copy_text(url);
+                    self.toast(gettext(
+                        self.locale,
+                        "Link copied: anyone you send it to can add songs",
+                    ));
+                }
+                self.backend
+                    .api(ApiRequest::SetPlaylistCollaborative { id, collaborative });
+            }
             Action::DeletePlaylist(id) => {
                 self.dialog = None;
                 let uri = format!("spotify:playlist:{id}");
@@ -18678,6 +18692,30 @@ mod tests {
 
     /// Saving the edit dialog sends the public flag only when its switch
     /// was used; a playlist nothing has described keeps whatever it was.
+    /// Spindle: Invite collaborators asks Spotify to open the playlist to
+    /// anyone with its link, and Stop collaborating closes it again.
+    #[test]
+    fn collaboration_goes_to_spotify_both_ways() {
+        let mut app = headless_app();
+        let ctx = egui::Context::default();
+        for collaborative in [true, false] {
+            app.apply(
+                Action::SetPlaylistCollaborative {
+                    id: "pl1".into(),
+                    collaborative,
+                },
+                &ctx,
+            );
+            match app.backend.take_playlist_add_requests().as_slice() {
+                [ApiRequest::SetPlaylistCollaborative { id, collaborative: sent }] => {
+                    assert_eq!(id, "pl1");
+                    assert_eq!(*sent, collaborative);
+                }
+                sent => panic!("{sent:?}"),
+            }
+        }
+    }
+
     #[test]
     fn saving_playlist_details_leaves_an_unknown_public_flag_alone() {
         let mut app = headless_app();
@@ -29216,7 +29254,7 @@ mod tests {
         match &app.dialog {
             Some(Dialog::CreatePlaylist {
                 name,
-                public: false,
+                public: true,
                 add_uris,
             }) => {
                 assert_eq!(name, "Song 3JA9Jsuxr4xgHXEawAdCp4 Radio");
@@ -29492,7 +29530,7 @@ mod tests {
         assert!(
             app.actions.iter().any(|action| matches!(
                 action,
-                Action::CreatePlaylist { name, public: false, add_uris }
+                Action::CreatePlaylist { name, public: true, add_uris }
                     if name == "Wish You Were Here Radio"
                         && add_uris == &["spotify:track:b".to_string(), "spotify:track:a".into()]
             )),

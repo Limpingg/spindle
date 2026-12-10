@@ -1085,6 +1085,20 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Spindle: a collaborative playlist takes songs from anyone with its
+    /// link. Spotify keeps those off profiles, so turning it on also sends
+    /// `public: false`; turning it off leaves the playlist private until the
+    /// owner makes it public.
+    pub async fn set_playlist_collaborative(&self, id: &str, collaborative: bool) -> Result<()> {
+        let mut body = json!({ "collaborative": collaborative });
+        if collaborative {
+            body["public"] = json!(false);
+        }
+        self.write(Method::PUT, &format!("/playlists/{id}"), &[], Some(&body))
+            .await?;
+        Ok(())
+    }
+
     pub async fn update_playlist(
         &self,
         id: &str,

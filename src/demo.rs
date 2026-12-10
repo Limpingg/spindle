@@ -3019,7 +3019,7 @@ mod tests {
                 panic!("saving the translated queue must open the existing playlist dialog");
             };
             assert_eq!(name, &app.queue_playlist_name());
-            assert!(!public);
+            assert!(*public, "new playlists are public unless marked private");
             assert_eq!(add_uris, &saved_uris);
             app.dialog = None;
             let tree = accessible_frame(&ctx, &mut app, vec![]);

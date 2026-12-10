@@ -357,6 +357,24 @@ Five reviewers over 0.18.2 to 0.18.4. Fixed:
 - egui's scroll fade is off where Spindle paints its own (page, lyrics,
   sidebar chips, which restore the sidebar's setting).
 
+## History, sharing and collaboration (0.18.6, 2026-12-09)
+
+Nick wants every play to count for Recently played, On Repeat and Wrapped,
+collaboration allowed, and nothing private unless he marks it private.
+- librespot (the built-in player) never reports plays: it has no event
+  service client, and go-librespot ships its event manager as a dummy on
+  purpose (the real one is a private plugin). Do not build one. Plays
+  count through Soloist (Spotify's own player, held for while it starts,
+  never handed to the built-in player while `soloist_enabled`) or through
+  a Spotify app driven over Connect. The "Not in history" badge now opens
+  Soloist setup on click. Spindle has no private session switch anywhere.
+- Every new playlist starts public (create dialog, Save queue, Save radio,
+  the Winamp skin's save); the switch in the dialog makes one private.
+- Playlist menu for owned playlists: Invite collaborators / Stop
+  collaborating (`Action::SetPlaylistCollaborative`, Web API
+  `collaborative`; turning it on copies the link to send and sends
+  `public: false`, which Spotify requires of collaborative playlists).
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

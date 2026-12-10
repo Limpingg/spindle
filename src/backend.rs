@@ -277,6 +277,11 @@ pub enum ApiRequest {
         description: Option<String>,
         public: Option<bool>,
     },
+    /// Spindle: lets anyone with the link add songs, or stops it.
+    SetPlaylistCollaborative {
+        id: String,
+        collaborative: bool,
+    },
     CheckPlaylistDuplicates {
         playlist_id: String,
         playlist_name: String,
@@ -1560,6 +1565,7 @@ impl Backend {
             ApiRequest::AddToPlaylist { .. }
                 | ApiRequest::CheckPlaylistDuplicates { .. }
                 | ApiRequest::UpdatePlaylist { .. }
+                | ApiRequest::SetPlaylistCollaborative { .. }
         ) {
             self.playlist_add_requests
                 .lock()
@@ -5701,6 +5707,7 @@ fn operation_for(api: &ApiGateway, request: &ApiRequest) -> Operation {
         } => Operation::PlaylistItems(api.playlist_access(id)),
         ApiRequest::UploadPlaylistCover { id, .. }
         | ApiRequest::UpdatePlaylist { id, .. }
+        | ApiRequest::SetPlaylistCollaborative { id, .. }
         | ApiRequest::FollowPlaylist { id, .. } => {
             Operation::PlaylistMutation(api.playlist_access(id))
         }
@@ -6309,6 +6316,12 @@ async fn handle(
             id,
             cover,
         },
+        ApiRequest::SetPlaylistCollaborative { id, collaborative } => {
+            ApiResponse::PlaylistUpdated {
+                result: routed!(set_playlist_collaborative(&id, collaborative)),
+                id,
+            }
+        }
         ApiRequest::UpdatePlaylist {
             id,
             name,

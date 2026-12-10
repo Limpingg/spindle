@@ -1209,14 +1209,17 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         app.settings.player_bar_order = order.iter().map(|name| name.to_string()).collect();
         app.mark_settings_dirty();
     }
-    stream_badge(app, ui, now, transport_right);
+    if stream_badge(app, ui, now, transport_right) {
+        app.actions.push(Action::StartSoloistSetup);
+    }
 }
 
 
-fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) {
+/// Draws the format badge, or the history badge; true when the history
+/// badge was clicked.
+fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) -> bool {
     let Some(stream) = now.and_then(|now| app.soloist_stream(&now.uri)) else {
-        history_badge(app, ui, now, transport_right);
-        return;
+        return history_badge(app, ui, now, transport_right);
     };
     let palette = app.palette;
     let colour = if stream.lossless() {
@@ -1230,7 +1233,7 @@ fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transpor
     let size = galley.size() + padding * 2.0;
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - size.x;
     if left - transport_right < TRANSPORT_GAP {
-        return;
+        return false;
     }
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let painter = ui.painter();
@@ -1246,14 +1249,15 @@ fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transpor
         stream,
         app.settings.soloist_normalize,
     ));
+    false
 }
 
 /// Spindle: plays through the built-in player never reach Spotify's
 /// Recently played, On Repeat or Wrapped (checked 2026-11-24), so while it
 /// plays here a quiet badge says so; Soloist is Spotify's own player.
-fn history_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) {
+fn history_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) -> bool {
     if !now.is_some_and(|now| now.local && now.playing) {
-        return;
+        return false;
     }
     let palette = app.palette;
     let locale = app.locale;
@@ -1266,9 +1270,10 @@ fn history_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transpo
     let size = galley.size() + padding * 2.0;
     let left = ui.min_rect().left() - ui.spacing().item_spacing.x - size.x;
     if left - transport_right < TRANSPORT_GAP {
-        return;
+        return false;
     }
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    // A click opens Soloist's setup, the way to plays Spotify counts.
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let painter = ui.painter();
     painter.rect_stroke(
         rect,
@@ -1277,10 +1282,13 @@ fn history_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transpo
         egui::StrokeKind::Inside,
     );
     painter.galley(rect.min + padding, galley, colour);
-    response.on_hover_text(gettext(
-        locale,
-        "Songs played through Spindle's built-in player don't reach Spotify's Recently played, On Repeat or Wrapped. Turn on Spotify Soloist in Settings to play through Spotify's own player.",
-    ));
+    let response = response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(gettext(
+            locale,
+            "Songs played through Spindle's built-in player don't reach Spotify's Recently played, On Repeat, Wrapped or your friends' feed. Click to set up Spotify Soloist, Spotify's own player, so every play counts.",
+        ));
+    response.clicked()
 }
 
 fn stream_detail(
