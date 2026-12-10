@@ -2,14 +2,25 @@
 
 Spindle is a fast, lightweight Spotify player for Windows and Mac, built by
 Nick Austin to play music next to a game without stutters, hitches or
-input lag. It stays light while a game has focus: it redraws less often
-and keeps extra sound queued for the audio device.
+input lag. It stays light while a game has focus: it redraws less often,
+lets go of artwork it does not need, and keeps extra sound queued for the
+audio device.
 
+- Every play counts: Spindle plays through Spotify Soloist, Spotify's own
+  player, so your songs show in Recently played, On Repeat, Wrapped and
+  your friends' feed
 - Your playlists, albums, artists and podcasts, with search
+- Playlists the way Spotify does them: add to playlist from any song,
+  make public or private, invite collaborators, copy a whole playlist
+  into another, pin, delete
 - Spotify Connect: play here or on any of your devices, and pick the
   sound output (GoXLR channels included)
+- Game keys: Ctrl+Alt+Space plays or pauses, Ctrl+Alt+arrows skip and
+  change the volume while a game has the focus (Control+Option+P on a
+  Mac)
 - Start a Jam and share it with a link or a QR code
-- Synced lyrics, the queue, and what your friends are listening to
+- Synced lyrics, the queue, a sleep timer, and what your friends are
+  listening to
 - Equalizer
 - Updates itself when a new version comes out
 
@@ -23,17 +34,24 @@ Spindle is not affiliated with Spotify.
 | Windows, no install | [Spindle-Windows-Portable.zip](https://github.com/Limpingg/spindle/releases/latest/download/Spindle-Windows-Portable.zip) |
 | **Mac** (Apple silicon: M1 and newer) | [Spindle-Mac.dmg](https://github.com/Limpingg/spindle/releases/latest/download/Spindle-Mac.dmg) |
 
-You need Spotify Premium. The first time, Spindle walks you through
-making a free app of your own on Spotify's developer dashboard (a few
-minutes, with each step shown on the sign-in screen) and signs you in
-through your browser. After that it signs in by itself and updates itself.
+## What you need
+
+- Spotify Premium.
+- A free app of your own on Spotify's developer dashboard. The first
+  time, Spindle walks you through making one (a few minutes, with each
+  step shown on the sign-in screen) and signs you in through your browser.
+- A Spotify Soloist key. Setup asks for it once and walks you through the
+  rest. Spindle plays only through Soloist, so no listening history is
+  lost.
+
+After that it signs in by itself and updates itself.
 
 **Windows:** the setup program installs for your user only (no
 administrator prompt), adds a Start menu shortcut and, if you leave the box
 checked, a desktop shortcut, and registers in Settings > Apps so you can
-remove it the normal way. Windows SmartScreen warns the first time because
-the files are not code signed: choose "More info", then "Run anyway".
-Start Spindle normally, not as administrator.
+remove it the normal way. If Windows SmartScreen warns the first time,
+choose "More info", then "Run anyway". Start Spindle normally, not as
+administrator.
 
 **Mac:** drag Spindle into Applications. macOS blocks the first open
 because the app is not notarized: open System Settings > Privacy &
@@ -44,6 +62,12 @@ Terminal, then open it again.
 Settings and your Spotify sign in are kept under
 `%APPDATA%\paolino\spindle` and `%LOCALAPPDATA%\paolino\spindle` on
 Windows, so reinstalling or updating keeps them.
+
+## Something wrong?
+
+Open Settings, scroll to About and choose **Save log**. Spindle puts one
+file in your Downloads folder with everything needed to look into a stall
+or a crash. Send that file to Nick.
 
 ## Build
 

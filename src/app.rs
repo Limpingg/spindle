@@ -1011,6 +1011,9 @@ pub struct App {
     /// Spindle: whether Soloist played on the last pass, to notice a fall
     /// back to the built-in player.
     was_on_soloist: bool,
+    /// Spindle: the wall clock at the last pass, and the last wake handled.
+    last_pass_wall: Option<std::time::SystemTime>,
+    woke_at: Option<Instant>,
     /// Spindle: Soloist is the only player on this computer. The built-in
     /// player is never offered, and a song it starts moves to Soloist.
     pub(crate) soloist_forced: bool,
@@ -1700,6 +1703,8 @@ impl App {
             },
             sleep: None,
             was_on_soloist: false,
+            last_pass_wall: None,
+            woke_at: None,
             soloist_forced: false,
             built_in_redirected_at: None,
             soloist_left_at: None,
@@ -5578,6 +5583,52 @@ impl App {
             "volume-up" => self.actions.push(Action::VolumeBy(5)),
             "volume-down" => self.actions.push(Action::VolumeBy(-5)),
             _ => {}
+        }
+    }
+
+    /// Spindle: one file with everything a stall or crash leaves behind,
+    /// in Downloads (the log folder sits out of sight), opened in the
+    /// file manager. Soloist's output is already free of keys.
+    fn save_log(&mut self) {
+        let folder = directories::UserDirs::new()
+            .and_then(|user| user.download_dir().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| self.dirs.state.clone());
+        let name = format!("Spindle {} log.txt", env!("CARGO_PKG_VERSION"));
+        let mut text = format!(
+            "Spindle {} on {} {}\n",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        let mut parts = vec![
+            ("This run", self.dirs.log_file()),
+            ("The run before", self.dirs.state.join("spindle.1.log")),
+            ("Last crash", self.dirs.panic_log()),
+        ];
+        if let Ok(accounts) = std::fs::read_dir(self.dirs.state.join("soloist").join("accounts")) {
+            for account in accounts.flatten() {
+                parts.push(("Soloist", account.path().join("soloist-output.log")));
+            }
+        }
+        for (title, path) in parts {
+            if let Ok(body) = std::fs::read_to_string(&path) {
+                text.push_str(&format!("\n===== {title} ({}) =====\n", path.display()));
+                text.push_str(&body);
+            }
+        }
+        let path = folder.join(&name);
+        match std::fs::write(&path, text) {
+            Ok(()) => {
+                let _ = crate::opener::open(&folder);
+                self.toast(
+                    // Translators: {name} is a file name.
+                    gettext(self.locale, "Saved {name} in Downloads").replace("{name}", &name),
+                );
+            }
+            Err(error) => self.toast_error(
+                gettext(self.locale, "Couldn't save the log: {error}")
+                    .replace("{error}", &error.to_string()),
+            ),
         }
     }
 
@@ -14450,6 +14501,7 @@ impl App {
                     });
                 }
             }
+            Action::SaveLog => self.save_log(),
             Action::SetPlaylistCollaborative { id, collaborative } => {
                 self.playlist_busy = true;
                 if collaborative
@@ -16021,9 +16073,44 @@ impl App {
                     self.files.flush(SUSPEND_FLUSH_TIMEOUT);
                     ack.done();
                 }
-                Event::Resumed | _ => {}
+                Event::Resumed => self.after_wake("the system woke"),
+                _ => {}
             }
         }
+        // Spindle: a pass long after the one before, by the wall clock,
+        // means the computer slept even if no wake event came (the tray's
+        // longest sleep between passes is 30 s).
+        let now = std::time::SystemTime::now();
+        let gap = self
+            .last_pass_wall
+            .and_then(|before| now.duration_since(before).ok());
+        self.last_pass_wall = Some(now);
+        if gap.is_some_and(|gap| gap > Duration::from_secs(120)) {
+            self.after_wake("a long gap between passes");
+        }
+    }
+
+    /// Spindle: after the computer sleeps, the session's connection to
+    /// Spotify is dead though nothing has noticed yet, so the first Play
+    /// would wait for it to time out. A fresh session, devices and playback
+    /// state are asked for at once instead. Soloist reconnects itself.
+    fn after_wake(&mut self, why: &str) {
+        if self
+            .woke_at
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(30))
+        {
+            return;
+        }
+        self.woke_at = Some(Instant::now());
+        if !self.is_connected() {
+            return;
+        }
+        log::info!("wake: {why}; reconnecting the Spotify session");
+        if self.local_ready {
+            self.backend.send(Command::Reconnect);
+        }
+        self.refresh_devices();
+        self.poll_remote(true);
     }
 
     /// Asks for the next pass that playback, pending plays and polling need.
@@ -30018,7 +30105,7 @@ mod tests {
         // Where the app follows the system's word on reaching the internet.
         app.follows_reachability = true;
         app.update = Some(crate::updates::Release {
-            version: "0.999.0".into(),
+            version: "1.999.0".into(),
             url: "https://example.invalid/release".into(),
             published_at: None,
         });
@@ -30125,7 +30212,7 @@ mod tests {
         app.settings.update_automatically = true;
         app.settings.check_for_updates = false;
         app.update = Some(crate::updates::Release {
-            version: "0.999.0".into(),
+            version: "1.999.0".into(),
             url: "https://example.invalid/release".into(),
             published_at: None,
         });

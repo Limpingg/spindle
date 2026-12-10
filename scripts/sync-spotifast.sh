@@ -9,8 +9,9 @@
 # branch, whose history is Spotifast's history renamed, then that branch is
 # merged into the current branch. Both sides carry the same renames, so a
 # conflict is a real one: Spindle's own change meets Spotifast's. The
-# version becomes <major>.<minor>.<patch * 100 + 1>: above the Spotifast
-# release it carries, below the next one, so Spindle's updater offers it.
+# version becomes <major + 1>.<minor>.<patch * 100 + 1> (Spindle 1.0 came
+# out on Spotifast 0.18, so Spotifast 0.19.0 is Spindle 1.19.1): above
+# every Spindle release before it, so Spindle's updater offers it.
 #
 # Exit codes: 0 merged (or nothing to do), 2 conflicts left in the tree for
 # a person to resolve (the merge is not committed), 1 anything else.
@@ -73,7 +74,7 @@ fi
 # Merge it. Every file merges three ways; the version line conflicts on
 # every release and is set by the rule above.
 IFS=. read -r major minor patch <<<"$upstream_version"
-spindle_version="$major.$minor.$((patch * 100 + 1))"
+spindle_version="$((major + 1)).$minor.$((patch * 100 + 1))"
 # A conflict still starts the merge (MERGE_HEAD exists); any other refusal
 # (a shallow clone's "unrelated histories", a dirty tree) must stop here,
 # or the commit below would carry Spotifast's version without its code.

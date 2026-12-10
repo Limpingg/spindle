@@ -98,11 +98,31 @@ jobs:
           cargo install cargo-zigbuild --locked
       - name: Build spindle.exe
         run: cargo zigbuild --locked --release --no-default-features --target x86_64-pc-windows-gnu
+      # Signed before the setup program embeds it. Skipped (with a line in the
+      # log) until the Trusted Signing secrets exist.
+      - name: Sign spindle.exe
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          TRUSTED_SIGNING_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          TRUSTED_SIGNING_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          TRUSTED_SIGNING_PROFILE: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+        run: scripts/sign-windows.sh target/x86_64-pc-windows-gnu/release/spindle.exe
       - name: Build the setup program
         working-directory: installer
         env:
           SPINDLE_EXE: ${{ github.workspace }}/target/x86_64-pc-windows-gnu/release/spindle.exe
         run: cargo zigbuild --release --target x86_64-pc-windows-gnu
+      - name: Sign the setup program
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          TRUSTED_SIGNING_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          TRUSTED_SIGNING_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          TRUSTED_SIGNING_PROFILE: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+        run: scripts/sign-windows.sh installer/target/x86_64-pc-windows-gnu/release/spindle-setup.exe
       - name: Name the files for the updater
         env:
           VERSION: ${{ needs.tag.outputs.version }}
@@ -205,6 +225,7 @@ jobs:
           VERSION: ${{ needs.tag.outputs.version }}
           TAG: ${{ needs.tag.outputs.tag }}
           REPO: ${{ github.repository }}
+          WINDOWS_SIGNED: ${{ secrets.AZURE_CLIENT_ID != '' }}
         run: |
           set -euo pipefail
           base="https://github.com/$REPO/releases/download/$TAG"
@@ -224,7 +245,12 @@ jobs:
             echo "## Before you start"
             echo
             echo "- You need Spotify Premium. The first time, Spindle walks you through making a free app of your own on Spotify's developer dashboard, then signs you in through your browser."
-            echo "- **Windows:** setup installs for your account only, with no administrator prompt. Spindle is not code signed yet, so SmartScreen warns the first time: choose **More info**, then **Run anyway**. Start Spindle normally, not as administrator."
+            echo "- Spindle plays through Spotify Soloist, Spotify's own player, so every song counts toward Recently played, On Repeat and Wrapped. Setup asks for your Soloist key once."
+            if [ "$WINDOWS_SIGNED" = true ]; then
+              echo "- **Windows:** setup installs for your account only, with no administrator prompt. Start Spindle normally, not as administrator."
+            else
+              echo "- **Windows:** setup installs for your account only, with no administrator prompt. Spindle is not code signed yet, so SmartScreen warns the first time: choose **More info**, then **Run anyway**. Start Spindle normally, not as administrator."
+            fi
             echo "- **Mac:** drag Spindle into Applications. On first open macOS blocks it because it is not notarized yet: open **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**. If macOS says Spindle is damaged, run \`xattr -dr com.apple.quarantine /Applications/Spindle.app\` in Terminal, then open it again."
             echo "- Spindle updates itself: it checks when it starts and offers the new version."
             echo

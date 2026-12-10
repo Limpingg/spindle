@@ -2593,6 +2593,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let keyboard_shortcuts = gettext(locale, "Keyboard shortcuts");
     let release_notes = gettext(locale, "Release notes");
     let source_code = gettext(locale, "Source code");
+    let save_log = gettext(locale, "Save log");
     let about_rows = [
         RowText::new(
             format!("Spindle {}", env!("CARGO_PKG_VERSION")),
@@ -2600,7 +2601,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ),
         RowText::new(
             format!("{check_for_updates} {checking} {release_notes}"),
-            format!("{keyboard_shortcuts} {source_code}"),
+            format!("{keyboard_shortcuts} {source_code} {save_log}"),
         ),
     ];
     if section_matches(&needle, &about, &about_rows) {
@@ -2660,6 +2661,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 {
                     ui.ctx()
                         .open_url(egui::OpenUrl::new_tab(env!("CARGO_PKG_REPOSITORY")));
+                }
+                // Spindle: a stall or crash reaches Nick as one file.
+                if theme::soft_button(ui, &palette, Some(Icon::Folder), &save_log, false)
+                    .clicked()
+                {
+                    app.actions.push(Action::SaveLog);
                 }
             });
             ui.add_space(14.0);

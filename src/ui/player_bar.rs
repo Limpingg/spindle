@@ -811,6 +811,23 @@ const TRANSPORT_WIDTHS: [f32; 5] = [29.0, 30.0, 36.0, 30.0, 29.0];
 const TRANSPORT_GAP: f32 = 10.0;
 
 /// The transport's buttons from Shuffle to Repeat, centred in the bar.
+/// "Song · Artist" for the song after this one, when the queue read for
+/// this song has it.
+fn up_next(app: &App, now: Option<&NowPlaying>) -> Option<String> {
+    let now = now?;
+    let queue = app.queue.get()?;
+    if queue.currently_playing.as_ref()?.uri() != now.uri {
+        return None;
+    }
+    let item = queue.queue.first()?;
+    let subtitle = item.subtitle();
+    Some(if subtitle.is_empty() {
+        item.name().to_string()
+    } else {
+        format!("{} \u{b7} {subtitle}", item.name())
+    })
+}
+
 fn transport_width() -> f32 {
     TRANSPORT_WIDTHS.iter().sum::<f32>() + TRANSPORT_GAP * 4.0
 }
@@ -948,7 +965,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     }
 
     let id = transport_id(ui, "next");
-    if theme::icon_button_in_cell(
+    let next = theme::icon_button_in_cell(
         ui,
         id,
         slot(widths[3]),
@@ -958,9 +975,14 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         palette.text,
         hidden,
         &gettext(app.locale, "Next"),
-    )
-    .clicked()
-    {
+    );
+    // Spindle: the song Next plays, as a second tooltip line. The button
+    // keeps "Next" as its name for screen readers.
+    let next = match up_next(app, now) {
+        Some(song) => next.on_hover_text(song),
+        None => next,
+    };
+    if next.clicked() {
         app.actions.push(Action::Next);
     }
 

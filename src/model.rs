@@ -1330,6 +1330,9 @@ pub enum Action {
         public: Option<bool>,
     },
     DeletePlaylist(String),
+    /// Spindle: writes this run's log, the last crash and Soloist's output
+    /// into one file in Downloads and shows it, for sending to Nick.
+    SaveLog,
     /// Spindle: anyone with the link may add songs (on), or only the owner
     /// (off). Turning it on copies the link to share.
     SetPlaylistCollaborative {

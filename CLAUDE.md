@@ -33,11 +33,15 @@ conflict only where Spindle's own changes meet Spotifast's.
   and portable zip (cross compiled with Zig, like here) and the macOS dmg,
   writes checksums.txt and publishes the GitHub release the app's updater
   reads. It runs on a `v*` tag or by dispatch.
-- Versions: Spindle's is Spotifast's major.minor with patch * 100 plus
-  Spindle's own revision (Spotifast 0.14.1 is Spindle 0.14.101; a Spindle
-  only change on top is 0.14.102). Always above the Spotifast release it
-  carries and below the next, so the updater orders them. The tag must
-  equal Cargo.toml's version.
+- Versions: Spindle 1.0.0 (2026-12-10) carries Spotifast 0.18.0, and
+  Spindle only releases on top of it are 1.0.1, 1.0.2. From the next
+  Spotifast merge on, Spindle's version is Spotifast's major + 1, its
+  minor, and patch * 100 plus Spindle's own revision (Spotifast 0.19.0 is
+  Spindle 1.19.1, a Spindle only change on top 1.19.2; Spotifast 1.2.3 is
+  2.2.301). sync-spotifast.sh applies it. Before 1.0 the rule had no + 1
+  (Spotifast 0.14.1 was Spindle 0.14.101). Every version stays above the
+  ones before it, so the updater orders them. The tag must equal
+  Cargo.toml's version.
 - README.md is Spindle's own: Nick wants only Spindle on the repo page and
   the release notes, nothing about Spotifast (2026-10-25). The sync script
   restores README.md from HEAD after each merge, so Spotifast's README
@@ -374,6 +378,37 @@ collaboration allowed, and nothing private unless he marks it private.
   collaborating (`Action::SetPlaylistCollaborative`, Web API
   `collaborative`; turning it on copies the link to send and sends
   `public: false`, which Spotify requires of collaborative playlists).
+
+## Spindle 1.0 (2026-12-10)
+
+Nick's list for 1.0, all of it but Apple notarization:
+- fastframe-update never downloads a new major version on its own: 0.18.x
+  copies offer 1.0.0 and wait for a click, and the next Spotifast major
+  (Spindle 2.x) will do the same. Two update tests use "1.999.0" for a
+  release newer than 1.0.0 within the major.
+- Soloist stays forced for everyone (Nick said so after I suggested
+  forcing it for his account only); README and release notes say a
+  Soloist key is needed.
+- Wake: `after_wake` on fastframe-power's `Event::Resumed`, or when two
+  passes are more than 120 s apart by the wall clock (the tray sleeps at
+  most 30 s), sends `Command::Reconnect` and asks for devices and the
+  playback state; once per 30 s.
+- Home already showed the last run's shelves at startup (upstream
+  `HomeSnapshot` in the account cache); nothing to build.
+- Next's tooltip gets a second line "Song · Artist" from the queue read
+  when it matches the song playing (`player_bar::up_next`); the button's
+  name stays "Next".
+- Settings > About > Save log (`Action::SaveLog`): spindle.log,
+  spindle.1.log, panic.log and each Soloist account's soloist-output.log
+  (already redacted) in one file, "Spindle <version> log.txt" in
+  Downloads, then the folder opens.
+- Windows signing: scripts/sign-windows.sh signs spindle.exe (before the
+  setup program embeds it) and spindle-setup.exe with Azure Trusted
+  Signing through jsign 7.1, when the AZURE_TENANT_ID, AZURE_CLIENT_ID,
+  AZURE_CLIENT_SECRET, TRUSTED_SIGNING_ENDPOINT, TRUSTED_SIGNING_ACCOUNT
+  and TRUSTED_SIGNING_PROFILE secrets exist; without them it logs a line
+  and leaves the files unsigned. The release notes drop the SmartScreen
+  advice once signing is on. Never tried with a real account yet.
 
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
