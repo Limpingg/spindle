@@ -62,6 +62,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::CreatePlaylist { .. } => create_playlist(app, ui),
                 Dialog::CreateFolder { .. } => create_folder(app, ui),
                 Dialog::Jam => super::jam::dialog(app, ui),
+                Dialog::ListeningStats => listening_stats(app, ui),
                 Dialog::EditPlaylist { .. } => edit_playlist(app, ui),
                 Dialog::ConfirmDeletePlaylist { id, name, owned } => {
                     theme::text(
@@ -846,4 +847,59 @@ mod shortcuts_tests {
             );
         }
     }
+}
+
+/// Spindle: the listening counts in full, with where they show.
+fn listening_stats(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    theme::text(ui, gettext(locale, "Listening stats"), theme::bold(20.0), palette.text);
+    ui.add_space(14.0);
+    for (label, value) in super::player_bar::listening_pieces(app) {
+        ui.horizontal(|ui| {
+            theme::text(ui, &label, theme::regular(14.0), palette.secondary);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                theme::text(ui, &value, theme::medium(14.0), palette.text);
+            });
+        });
+        ui.add_space(6.0);
+    }
+    ui.add_space(6.0);
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(gettext(
+                locale,
+                "Songs count once they play 30 seconds, as Spotify counts a play. Counted on this computer since Spindle 1.0.1, wherever the music plays.",
+            ))
+            .font(theme::regular(12.5))
+            .color(palette.secondary),
+        )
+        .wrap(),
+    );
+    ui.add_space(16.0);
+    let mut shown = app.settings.listening_line;
+    if super::widgets::switch(ui, &palette, &gettext(locale, "Show in the window"), &mut shown)
+        .changed()
+    {
+        app.settings.listening_line = shown;
+        app.actions.push(Action::SettingsChanged);
+    }
+    if shown {
+        ui.add_space(8.0);
+        let (label, sidebar) = if app.settings.listening_in_sidebar {
+            (gettext(locale, "Move to the bottom of the window"), false)
+        } else {
+            (gettext(locale, "Move to the sidebar"), true)
+        };
+        if theme::soft_button(ui, &palette, None, &label, false).clicked() {
+            app.settings.listening_in_sidebar = sidebar;
+            app.actions.push(Action::SettingsChanged);
+        }
+    }
+    ui.add_space(16.0);
+    buttons(ui, |ui| {
+        if theme::pill_button(ui, &palette, &gettext(locale, "Done"), true).clicked() {
+            app.actions.push(Action::CloseDialog);
+        }
+    });
 }

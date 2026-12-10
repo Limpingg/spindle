@@ -1011,6 +1011,18 @@ pub struct App {
     /// Spindle: whether Soloist played on the last pass, to notice a fall
     /// back to the built-in player.
     was_on_soloist: bool,
+    /// Spindle: the device the Jam was started on (Soloist's), for ending it.
+    jam_device: Option<String>,
+    /// Spindle: when the Jam's people were last asked for, and whether that
+    /// quiet check is out (a failed one keeps the Jam on screen).
+    jam_checked_at: Option<Instant>,
+    jam_checking: bool,
+    /// The check has once answered a running Jam, so its "none" is trusted.
+    jam_check_works: bool,
+    /// Spindle: the Queue panel shows who is in the Jam.
+    pub(crate) jam_people_open: bool,
+    /// Spindle: the invite card at the top of the Jam's queue was closed.
+    pub(crate) jam_invite_closed: bool,
     /// Spindle: songs and time played, for the line across the bottom.
     pub(crate) listened: crate::listening::Listening,
     /// Spindle: the wall clock at the last pass, and the last wake handled.
@@ -1707,6 +1719,12 @@ impl App {
             },
             sleep: None,
             was_on_soloist: false,
+            jam_device: None,
+            jam_checked_at: None,
+            jam_checking: false,
+            jam_check_works: false,
+            jam_people_open: false,
+            jam_invite_closed: false,
             last_pass_wall: None,
             woke_at: None,
             soloist_forced: false,
@@ -3387,6 +3405,34 @@ impl App {
                 }
                 Event::ArtistListeners { id, listeners } => {
                     self.artist_listeners.insert(id, listeners);
+                }
+                Event::JamChecked(result) => {
+                    self.jam_checking = false;
+                    // A Jam started on another device.
+                    if matches!(self.jam, crate::model::JamState::Off)
+                        && let Ok(Some(session)) = &result
+                    {
+                        log::info!("jam: found one running elsewhere");
+                        self.jam_check_works = true;
+                        self.jam_device = None;
+                        self.jam = crate::model::JamState::Live(session.clone());
+                    } else if matches!(self.jam, crate::model::JamState::Live(_)) {
+                        match result {
+                            Ok(Some(session)) => {
+                                self.jam_check_works = true;
+                                self.jam = crate::model::JamState::Live(session);
+                            }
+                            // Ended on another device: believed only from a
+                            // check that has seen this Jam before.
+                            Ok(None) if self.jam_check_works => {
+                                self.jam = crate::model::JamState::Off;
+                                self.toast(gettext(self.locale, "Jam ended"));
+                            }
+                            Ok(None) => log::info!("jam: the check found no Jam yet"),
+                            // A failed look leaves the Jam as it was.
+                            Err(message) => log::info!("jam: check failed: {message}"),
+                        }
+                    }
                 }
                 Event::JamStarted(result) => {
                     self.jam = match result {
@@ -6226,6 +6272,30 @@ impl App {
         self.note_soloist_fallback();
         self.save_memory(ctx);
         self.count_listening(false);
+        self.check_jam();
+    }
+
+    /// Spindle: while a Jam runs and the Queue panel shows it, who is in it
+    /// is asked for every 15 s (Spotify answers the running Jam).
+    fn check_jam(&mut self) {
+        // Spindle: also every 30 s with no Jam here, so one started on the
+        // phone, the Spotify app or a TV shows in the strip and the Queue.
+        let live = matches!(self.jam, crate::model::JamState::Live(_));
+        let idle = matches!(self.jam, crate::model::JamState::Off);
+        let every = if live && self.show_queue_panel { 15 } else { 30 };
+        if !(live || idle)
+            || !self.local_ready
+            || self.offline
+            || self.jam_checking
+            || self
+                .jam_checked_at
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(every))
+        {
+            return;
+        }
+        self.jam_checked_at = Some(Instant::now());
+        self.jam_checking = true;
+        self.backend.send(Command::CheckJam);
     }
 
     /// Spindle: adds the time the song playing has played since the last
@@ -10290,6 +10360,28 @@ impl App {
                     }
                 }
             }
+            ApiResponse::UserFollowChanged {
+                name,
+                followed,
+                result,
+            } => match result {
+                Ok(()) => {
+                    self.toast(if followed {
+                        // Translators: {name} is a person's name.
+                        gettext(self.locale, "Following {name}")
+                    } else {
+                        // Translators: {name} is a person's name.
+                        gettext(self.locale, "Unfollowed {name}")
+                    }
+                    .replace("{name}", &name));
+                    self.refresh_friends();
+                }
+                Err(error) => self.toast_error(
+                    // Translators: {error} is an error message.
+                    gettext(self.locale, "Couldn't change who you follow: {error}")
+                        .replace("{error}", &error.to_string()),
+                ),
+            },
             ApiResponse::PlaylistFollowChanged {
                 id,
                 followed,
@@ -14487,13 +14579,19 @@ impl App {
                 if !matches!(self.jam, crate::model::JamState::Live(_)) {
                     self.jam = crate::model::JamState::Starting;
                 }
-                self.backend.send(Command::StartJam);
+                // Spindle: Soloist plays here, so the Jam is its device's.
+                let device = self
+                    .targets_own_soloist()
+                    .then(|| self.soloist_device_id.clone())
+                    .flatten();
+                self.jam_device = device.clone();
+                self.backend.send(Command::StartJam(device));
             }
             Action::EndJam => {
                 if let crate::model::JamState::Live(session) = &self.jam {
                     let id = session.id.clone();
                     self.jam = crate::model::JamState::Ending;
-                    self.backend.send(Command::EndJam(id));
+                    self.backend.send(Command::EndJam(id, self.jam_device.clone()));
                 }
             }
             Action::CreateFolder(name) => {
@@ -14528,6 +14626,9 @@ impl App {
                 }
             }
             Action::SaveLog => self.save_log(),
+            Action::FollowUser { id, name, follow } => {
+                self.backend.api(ApiRequest::FollowUser { id, name, follow });
+            }
             Action::SetPlaylistCollaborative { id, collaborative } => {
                 self.playlist_busy = true;
                 if collaborative

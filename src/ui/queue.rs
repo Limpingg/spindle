@@ -65,15 +65,56 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
         let mut close = false;
         let mut save = false;
+        let mut picked_tab = None;
         let title = gettext(app.locale, "Queue");
         let close_label = gettext(app.locale, "Close");
         let locale = app.locale;
         egui::Sides::new().shrink_left().show(
             ui,
             |ui| {
-                // Spindle: a bold title, as the Lyrics and Connect panels
-                // have; the tabs sit on their own row under it.
-                theme::text(ui, title, theme::bold(18.0), palette.text);
+                // Spindle: Spotify's two tabs in the header, the chosen one
+                // white and underlined in green.
+                let _ = &title;
+                ui.spacing_mut().item_spacing.x = 22.0;
+                for (choice, label) in [
+                    (QueueTab::Queue, gettext(locale, "Queue")),
+                    (QueueTab::Recents, gettext(locale, "Recently played")),
+                ] {
+                    let chosen = tab == choice;
+                    let response = ui
+                        .add(
+                            egui::Label::new(
+                                egui::RichText::new(label.as_ref())
+                                    .font(theme::bold(15.0))
+                                    .color(if chosen { palette.text } else { palette.secondary }),
+                            )
+                            .selectable(false)
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    // A tab reads as a button that is selected or not.
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::Button,
+                            true,
+                            chosen,
+                            label.as_ref(),
+                        )
+                    });
+                    if chosen {
+                        let rect = response.rect;
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(rect.left(), rect.bottom() + 6.0),
+                                egui::pos2(rect.right(), rect.bottom() + 6.0),
+                            ],
+                            egui::Stroke::new(2.0, palette.accent),
+                        );
+                    }
+                    if response.clicked() && !chosen {
+                        picked_tab = Some(choice);
+                    }
+                }
             },
             |ui| {
                 close = theme::icon_button(
@@ -89,17 +130,8 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 sleep_button(app, ui);
             },
         );
-        ui.add_space(10.0);
-        let picked = widgets::chips(
-            ui,
-            &palette,
-            &[
-                (QueueTab::Queue, &gettext(app.locale, "Queue")),
-                (QueueTab::Recents, &gettext(app.locale, "Recent")),
-            ],
-            tab,
-        );
-        if let Some(tab) = picked {
+        ui.add_space(14.0);
+        if let Some(tab) = picked_tab {
             app.actions.push(Action::SetQueueTab(tab));
         }
         if close {
@@ -141,9 +173,15 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                     bottom: 0,
                 }),
             egui::Vec2b::new(false, true),
-            |ui| match app.queue_tab {
-                QueueTab::Queue => contents(app, ui, true),
-                QueueTab::Recents => recents_contents(app, ui),
+            |ui| {
+                // Spindle: a Jam leads the queue, as in Spotify.
+                if app.queue_tab == QueueTab::Queue && super::jam::queue_header(app, ui) {
+                    return;
+                }
+                match app.queue_tab {
+                    QueueTab::Queue => contents(app, ui, true),
+                    QueueTab::Recents => recents_contents(app, ui),
+                }
             },
         );
     });

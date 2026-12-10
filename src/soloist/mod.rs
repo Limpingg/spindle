@@ -351,7 +351,15 @@ async fn run(args: Config, client: Client, mut stopped: watch::Receiver<bool>) -
             "{:x}",
             Sha256::digest(format!("{instance}:{}", data.to_string_lossy()).as_bytes())
         );
-        let name = format!("Spindle Soloist ({})", &suffix[..8]);
+        // Spindle: the name the listener gave this computer (Settings >
+        // Device name, "Nick's PC"), else Soloist's own with the suffix
+        // that tells two computers apart.
+        let chosen = audio_config.device_name.trim();
+        let name = if chosen.is_empty() || chosen == "Spindle" {
+            format!("Spindle Soloist ({})", &suffix[..8])
+        } else {
+            chosen.to_string()
+        };
         // A build that kept crashing here is never started again. The
         // previous build stands in if the newer ones are bad.
         let trial = install::trial(&root).await;

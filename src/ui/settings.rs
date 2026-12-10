@@ -779,7 +779,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ),
         RowText::new(
             gettext(locale, "Device name"),
-            gettext(locale, "How this computer appears in Spotify Connect."),
+            gettext(
+                locale,
+                "How this computer appears in Spotify Connect on your phone, TV and other computers, such as Nick's PC. Soloist takes a new name the next time Spindle starts.",
+            ),
         ),
         RowText::new(
             gettext(locale, "Audio quality"),
@@ -874,12 +877,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ),
         // Spindle: index 19.
         RowText::new(
-            gettext(locale, "Listening line"),
+            gettext(locale, "Listening stats"),
             gettext(
                 locale,
-                "Songs and time played this session, today, this year and in all, across the bottom of the window.",
+                "Songs and time played this session, today, this year and in all. Also in the profile menu.",
             ),
         ),
+        // Spindle: index 20.
+        RowText::new(
+            gettext(locale, "Listening stats in the sidebar"),
+            gettext(
+                locale,
+                "Shows them at the foot of the sidebar instead of across the bottom of the window.",
+            ),
+        )
+        .when(app.settings.listening_line),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
         playback_rows[index].available &= built_in;
@@ -1148,9 +1160,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[19], |ui| {
-                let label = gettext(locale, "Listening line");
+                let label = gettext(locale, "Listening stats");
                 if widgets::switch(ui, &palette, &label, &mut app.settings.listening_line)
                     .changed()
+                {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &playback, &playback_rows[20], |ui| {
+                let label = gettext(locale, "Listening stats in the sidebar");
+                if widgets::switch(
+                    ui,
+                    &palette,
+                    &label,
+                    &mut app.settings.listening_in_sidebar,
+                )
+                .changed()
                 {
                     changed = true;
                 }

@@ -1054,6 +1054,17 @@ pub(crate) fn playlist_picker(
             Some((playlist.id.clone(), image.to_string()))
         })
         .collect();
+    // Spindle: the playlists shared for editing carry Spotify's two-people
+    // mark, as in Spotify's own list.
+    let shared: std::collections::HashSet<String> = app
+        .library
+        .playlists
+        .get()
+        .into_iter()
+        .flatten()
+        .filter(|playlist| playlist.collaborative)
+        .map(|playlist| playlist.id.clone())
+        .collect();
     crate::autoscroll::show(
         ui,
         "filtered-playlists",
@@ -1079,6 +1090,21 @@ pub(crate) fn playlist_picker(
                             .map(|checks| checks.mark(id))
                             .or(holding.contains(id.as_str()).then_some(Mark::Checked)),
                     );
+                    if shared.contains(id.as_str()) && ui.is_rect_visible(row.rect) {
+                        // Left of the check, where there is one.
+                        let has_mark = checks.is_some() || holding.contains(id.as_str());
+                        let right = row.rect.right() - if has_mark { 44.0 } else { 14.0 };
+                        let cell = Rect::from_center_size(
+                            pos2(right - 8.0, row.rect.center().y),
+                            Vec2::splat(16.0),
+                        );
+                        Icon::Users.image(palette.secondary, 15.0).paint_at(ui, cell);
+                    }
+                    let row = if shared.contains(id.as_str()) {
+                        row.on_hover_text(gettext(locale, "Collaborative playlist"))
+                    } else {
+                        row
+                    };
                     if chosen && moved {
                         row.scroll_to_me(None);
                     }

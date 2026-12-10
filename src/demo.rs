@@ -3032,9 +3032,9 @@ mod tests {
             assert!(app.manual_queue.is_empty());
             assert_eq!(app.queue.get().unwrap().queue, rows[2..]);
             let tree = accessible_frame(&ctx, &mut app, vec![]);
-            // The queue panel's tab, on the right: in Chinese "Recent" and the
-            // sidebar's "Recently played" sort share one label.
-            let label = gettext(locale, "Recent");
+            // The queue panel's tab, on the right (Spindle: "Recently played",
+            // the label the sidebar's sort shares).
+            let label = gettext(locale, "Recently played");
             let recent = tree
                 .nodes
                 .iter()
@@ -9299,7 +9299,7 @@ mod tests {
             app.show_lyrics_panel = lyrics;
             let placed = drawn(&mut app);
             if queue {
-                assert_same_row(&placed, "Queue", "Recent");
+                assert_same_row(&placed, "Queue", "Recently played");
             }
             if lyrics {
                 assert_same_row(&placed, "Lyrics", "Follow");

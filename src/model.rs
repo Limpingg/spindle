@@ -1135,6 +1135,8 @@ pub enum Dialog {
         duplicate_uris: Vec<String>,
     },
     Shortcuts,
+    /// Spindle: songs and time played, from the profile menu.
+    ListeningStats,
     /// The signed-in account is not Premium, so nothing will play.
     PremiumNeeded,
     /// Introduce personal Spotify apps to eligible listeners once.
@@ -1330,6 +1332,12 @@ pub enum Action {
         public: Option<bool>,
     },
     DeletePlaylist(String),
+    /// Spindle: follows or unfollows a Spotify user.
+    FollowUser {
+        id: String,
+        name: String,
+        follow: bool,
+    },
     /// Spindle: writes this run's log, the last crash and Soloist's output
     /// into one file in Downloads and shows it, for sending to Nick.
     SaveLog,

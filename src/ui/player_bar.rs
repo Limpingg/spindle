@@ -85,15 +85,9 @@ fn strip_colors(palette: &theme::Palette) -> (egui::Color32, egui::Color32) {
     }
 }
 
-/// Spindle: a quiet line across the very bottom of the window with the
-/// songs and time played this session, today, this year and in all
-/// (src/listening.rs). Pieces that do not fit a narrow window drop from
-/// the right.
-pub fn listening_strip(app: &mut App, ui: &mut egui::Ui) {
-    if !app.settings.listening_line {
-        return;
-    }
-    let palette = app.palette;
+/// Spindle: the four listening counts (src/listening.rs) as label and
+/// value: this session, today, this year, all time.
+pub fn listening_pieces(app: &App) -> [(String, String); 4] {
     let locale = app.locale;
     let today = crate::listening::today();
     let year = today.get(..4).unwrap_or("").to_string();
@@ -107,13 +101,67 @@ pub fn listening_strip(app: &mut App, ui: &mut egui::Ui) {
         };
         format!("{songs}, {}", crate::listening::time(tally.ms))
     };
-    let pieces = [
+    [
         (gettext(locale, "This session").into_owned(), tally(app.listened.session())),
         (gettext(locale, "Today").into_owned(), tally(app.listened.day(&today))),
         (year, tally(app.listened.year(&today))),
         (gettext(locale, "All time").into_owned(), tally(app.listened.all())),
-    ];
-    egui::Panel::bottom("listening-strip")
+    ]
+}
+
+/// Spindle: the right-click menu of the listening counts, wherever they
+/// sit: move them, hide them, or open the full window.
+pub fn listening_menu(app: &mut App, response: &egui::Response) {
+    let palette = app.palette;
+    let locale = app.locale;
+    fastframe_ui::Menu::new().show_context(response, |ui| {
+        let (label, sidebar) = if app.settings.listening_in_sidebar {
+            (gettext(locale, "Move to the bottom of the window"), false)
+        } else {
+            (gettext(locale, "Move to the sidebar"), true)
+        };
+        if super::widgets::menu_item(ui, &palette, Some(Icon::PanelLeft), &label) {
+            app.settings.listening_in_sidebar = sidebar;
+            app.actions.push(Action::SettingsChanged);
+        }
+        if super::widgets::menu_item(
+            ui,
+            &palette,
+            Some(Icon::EyeOff),
+            &gettext(locale, "Hide listening stats"),
+        ) {
+            app.settings.listening_line = false;
+            app.actions.push(Action::SettingsChanged);
+            app.toast(gettext(
+                locale,
+                "Listening stats hidden. They stay in the profile menu.",
+            ));
+        }
+        if super::widgets::menu_item(
+            ui,
+            &palette,
+            Some(Icon::Info),
+            &gettext(locale, "Open listening stats"),
+        ) {
+            app.actions
+                .push(Action::ShowDialog(crate::model::Dialog::ListeningStats));
+        }
+    });
+}
+
+const LISTENING_TIP: &str = "Songs count once they play 30 seconds, as Spotify counts a play. Counted on this computer since Spindle 1.0.1, wherever the music plays. Right-click to move or hide.";
+
+/// Spindle: a quiet line across the very bottom of the window with the
+/// songs and time played this session, today, this year and in all.
+/// Pieces that do not fit a narrow window drop from the right.
+pub fn listening_strip(app: &mut App, ui: &mut egui::Ui) {
+    if !app.settings.listening_line || app.settings.listening_in_sidebar {
+        return;
+    }
+    let palette = app.palette;
+    let locale = app.locale;
+    let pieces = listening_pieces(app);
+    let response = egui::Panel::bottom("listening-strip")
         .exact_size(20.0)
         .resizable(false)
         .show_separator_line(false)
@@ -156,11 +204,58 @@ pub fn listening_strip(app: &mut App, ui: &mut egui::Ui) {
                 painter.galley(egui::pos2(x, y), value, palette.text);
                 x += value_width;
             }
-            ui.allocate_rect(rect, egui::Sense::hover()).on_hover_text(gettext(
-                locale,
-                "Songs count once they play 30 seconds, as Spotify counts a play. Counted on this computer since Spindle 1.0.1, wherever the music plays.",
-            ));
-        });
+            ui.allocate_rect(rect, egui::Sense::click())
+                .on_hover_text(gettext(locale, LISTENING_TIP))
+        })
+        .inner;
+    listening_menu(app, &response);
+}
+
+/// Spindle: the listening counts at the foot of the sidebar, one per line,
+/// when the listener moved them there.
+pub fn listening_sidebar(app: &mut App, ui: &mut egui::Ui) {
+    if !app.settings.listening_line || !app.settings.listening_in_sidebar {
+        return;
+    }
+    let palette = app.palette;
+    let locale = app.locale;
+    let pieces = listening_pieces(app);
+    let row = 16.0;
+    let response = egui::Panel::bottom("sidebar-listening")
+        .exact_size(row * pieces.len() as f32 + 12.0)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Frame::new().inner_margin(Margin {
+            left: 10,
+            right: 10,
+            top: 8,
+            bottom: 4,
+        }))
+        .show(ui, |ui| {
+            let rect = ui.max_rect();
+            let painter = ui.painter();
+            for (index, (label, value)) in pieces.iter().enumerate() {
+                let y = rect.top() + row * index as f32 + row / 2.0;
+                painter.text(
+                    egui::pos2(rect.left(), y),
+                    egui::Align2::LEFT_CENTER,
+                    label,
+                    theme::regular(11.5),
+                    palette.secondary,
+                );
+                painter.text(
+                    egui::pos2(rect.right(), y),
+                    egui::Align2::RIGHT_CENTER,
+                    value,
+                    theme::medium(11.5),
+                    palette.text,
+                );
+            }
+            ui.allocate_rect(rect, egui::Sense::click())
+                .on_hover_text(gettext(locale, LISTENING_TIP))
+        })
+        .inner;
+    listening_menu(app, &response);
 }
 
 pub fn connect_strip(app: &mut App, ui: &mut egui::Ui) {
@@ -256,8 +351,12 @@ pub fn connect_strip(app: &mut App, ui: &mut egui::Ui) {
                             .response
                             .interact(egui::Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        // Spindle: the Jam opens at the top of the Queue panel.
                         if jam_response.clicked() {
-                            app.actions.push(Action::StartJam);
+                            if !app.show_queue_panel {
+                                app.actions.push(Action::ToggleQueuePanel);
+                            }
+                            app.actions.push(Action::SetQueueTab(crate::model::QueueTab::Queue));
                         }
                     }
                 },

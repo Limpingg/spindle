@@ -425,6 +425,34 @@ This session, Today, the year, All time; pieces drop from the right when
 the window is narrow. Setting `listening_line` (Playback rows index 19)
 defaults to on, off under cfg(test) so layout tests keep their sizes.
 
+## Social, Jam and placement (1.0.2, 2026-12-10)
+
+From Nick's screenshots of Spotify:
+- Listening stats: right-click (`player_bar::listening_menu`) moves them
+  to the sidebar foot (`listening_in_sidebar`, Playback rows index 20) or
+  hides them; profile menu > Listening stats opens `Dialog::ListeningStats`.
+- Friends (`friends::menus`): the avatar and name get Unfollow
+  (`ApiRequest::FollowUser`, Web API /me/following type=user), Copy link to
+  profile and Open profile in Spotify (Block and Report have no API); the
+  song and artist get `item_menu` plus Start a Jam; where it plays from
+  gets `context_menu_items`.
+- Jam: started on Soloist's device when Soloist plays (`Command::StartJam`
+  carries it, `local_device_id` in social-connect), never tried live.
+  `jam::queue_header` puts Spotify's Jam header in the Queue panel (host's
+  Jam, people as letter tiles, Invite, End, an invite card with Copy link
+  and QR) and an "In this Jam" list. `Command::CheckJam` reads
+  /social-connect/v2/sessions/current (read only, never starts one) every
+  15 s with the panel open and 30 s otherwise, so a Jam started on the
+  phone or a TV shows; its "no Jam" ends the Jam here only after the same
+  check has once seen it running (`jam_check_works`), in case the path is
+  wrong. Clicking the Jam in the green strip opens the Queue panel.
+- Queue panel header: underlined tabs Queue and Recently played (tests look
+  for "Recently played" as a Button).
+- Add to playlist marks collaborative playlists with Icon::Users.
+- Device name names Soloist too (no hash suffix unless it is still
+  "Spindle"); the built-in player's Connect device is "<name> (built-in)".
+  Soloist takes it at its next start.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

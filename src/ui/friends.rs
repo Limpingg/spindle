@@ -131,7 +131,10 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         Loadable::Loaded(friends) => {
             let now = jiff::Timestamp::now();
             let mut picked = None;
-            for friend in friends {
+            // Spindle: a copy, so the right-click menus below can change the
+            // app while the rows are drawn.
+            let friends = friends.clone();
+            for friend in &friends {
                 // Lined up with the header: the title's left edge and the
                 // close button's glyph on the right.
                 let inset = Frame::new().inner_margin(Margin {
@@ -140,9 +143,11 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     top: 0,
                     bottom: 0,
                 });
-                picked = picked.or(inset
+                let (action, parts) = inset
                     .show(ui, |ui| row(app, ui, &palette, friend, now))
-                    .inner);
+                    .inner;
+                picked = picked.or(action);
+                menus(app, friend, &parts);
                 ui.add_space(ROW_GAP);
             }
             app.actions.extend(picked);
@@ -161,8 +166,9 @@ fn row(
     palette: &Palette,
     friend: &FriendActivity,
     now: jiff::Timestamp,
-) -> Option<Action> {
+) -> (Option<Action>, RowParts) {
     let mut action = None;
+    let mut parts = RowParts::default();
     // Whether this song is the one here, and if so whether it plays.
     let playing_here = app
         .now_playing()
@@ -170,6 +176,7 @@ fn row(
         .map(|now| now.playing);
     ui.horizontal_top(|ui| {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(AVATAR), Sense::click());
+        parts.person.push(response.clone());
         if ui.is_rect_visible(rect) {
             widgets::paint_cover(
                 ui,
@@ -227,7 +234,10 @@ fn row(
             egui::Sides::new().shrink_left().show(
                 ui,
                 |ui| {
-                    theme::text(ui, &friend.user_name, theme::semibold(13.5), palette.text);
+                    let name =
+                        theme::text(ui, &friend.user_name, theme::semibold(13.5), palette.text)
+                            .interact(Sense::click());
+                    parts.person.push(name);
                 },
                 |ui| {
                     if friend.playing {
@@ -272,23 +282,25 @@ fn row(
                     width
                 };
                 ui.allocate_ui(egui::vec2(song_width, line), |ui| {
-                    let song = link(
+                    let (song, response) = link(
                         ui,
                         &friend.track_name,
                         friend.album_uri.as_deref(),
                         palette.secondary,
                     );
+                    parts.song.push(response);
                     action = action.take().or(song);
                 });
                 if artist > 0.0 {
                     theme::text(ui, "•", line_font(), palette.secondary);
                     ui.allocate_ui(egui::vec2(ui.available_width(), line), |ui| {
-                        let artist = link(
+                        let (artist, response) = link(
                             ui,
                             &friend.artist_name,
                             friend.artist_uri.as_deref(),
                             palette.secondary,
                         );
+                        parts.song.push(response);
                         action = action.take().or(artist);
                     });
                 }
@@ -320,13 +332,119 @@ fn row(
                     } else {
                         uri
                     };
-                    let context = link(ui, &name, target, palette.secondary);
+                    let (context, response) = link(ui, &name, target, palette.secondary);
+                    if !liked {
+                        parts.context.push(response);
+                    }
                     action = action.take().or(context);
                 });
             }
         });
     });
-    action
+    (action, parts)
+}
+
+/// Spindle: what a row's right-click menus attach to.
+#[derive(Default)]
+struct RowParts {
+    /// The avatar and the name: the person's menu.
+    person: Vec<egui::Response>,
+    /// The song and its artist: the song's menu.
+    song: Vec<egui::Response>,
+    /// Where it plays from: that album's or playlist's menu.
+    context: Vec<egui::Response>,
+}
+
+/// Spindle: Spotify's right-click menus on a friend's row. The person:
+/// Unfollow, Copy link to profile, Open profile in Spotify. The song: the
+/// menu every song row has, and Start a Jam. Where it plays from: that
+/// album's or playlist's menu.
+fn menus(app: &mut App, friend: &FriendActivity, parts: &RowParts) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let profile = crate::util::uri_id(&friend.user_uri)
+        .map(|id| format!("https://open.spotify.com/user/{id}"));
+    for response in &parts.person {
+        fastframe_ui::Menu::new().show_context(response, |ui| {
+            if let Some(id) = crate::util::uri_id(&friend.user_uri)
+                && widgets::menu_item(ui, &palette, Some(Icon::User), &gettext(locale, "Unfollow"))
+            {
+                app.actions.push(Action::FollowUser {
+                    id: id.to_string(),
+                    name: friend.user_name.clone(),
+                    follow: false,
+                });
+            }
+            if let Some(url) = &profile {
+                if widgets::menu_item(
+                    ui,
+                    &palette,
+                    Some(Icon::Copy),
+                    &gettext(locale, "Copy link to profile"),
+                ) {
+                    ui.ui().ctx().copy_text(url.clone());
+                    app.toast(gettext(locale, "Link copied"));
+                }
+                // Block and Report have no API: Spotify's profile page has them.
+                if widgets::menu_item(
+                    ui,
+                    &palette,
+                    Some(Icon::ExternalLink),
+                    &gettext(locale, "Open profile in Spotify (block or report there)"),
+                ) {
+                    ui.ui().ctx().open_url(egui::OpenUrl::new_tab(url));
+                }
+            }
+        });
+    }
+    let song = song_of(friend);
+    for response in &parts.song {
+        fastframe_ui::Menu::new().show_context(response, |ui| {
+            widgets::item_menu(ui, app, &song, None, None);
+            widgets::menu_separator(ui, &palette);
+            if widgets::menu_item(ui, &palette, Some(Icon::Users), &gettext(locale, "Start a Jam")) {
+                app.actions.push(Action::StartJam);
+            }
+        });
+    }
+    if let Some(uri) = friend.context_uri.as_deref() {
+        let name = friend.context_name.clone().unwrap_or_default();
+        for response in &parts.context {
+            fastframe_ui::Menu::new().show_context(response, |ui| {
+                widgets::context_menu_items(ui, app, uri, &name, None);
+            });
+        }
+    }
+}
+
+/// The friend's song as a song row holds it, for its menu.
+fn song_of(friend: &FriendActivity) -> crate::api::models::PlayableItem {
+    use crate::api::models::{Album, ArtistRef, PlayableItem, Track};
+    let id = |uri: &str| crate::util::uri_id(uri).map(str::to_string);
+    PlayableItem::Track(Track {
+        id: id(&friend.track_uri),
+        name: friend.track_name.clone(),
+        uri: friend.track_uri.clone(),
+        artists: vec![ArtistRef {
+            id: friend.artist_uri.as_deref().and_then(id),
+            name: friend.artist_name.clone(),
+            uri: friend.artist_uri.clone(),
+        }],
+        album: friend.album_uri.as_ref().map(|uri| Album {
+            id: id(uri).unwrap_or_default(),
+            uri: uri.clone(),
+            images: friend
+                .cover_url
+                .iter()
+                .map(|url| crate::api::models::Image {
+                    url: url.clone(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
 }
 
 /// The blue Spotify puts on someone listening right now.
@@ -361,14 +479,20 @@ fn listening_bars(ui: &mut egui::Ui, color: egui::Color32) -> egui::Response {
 
 /// Text that opens the page behind `uri` when it has one, plain text
 /// otherwise.
-fn link(ui: &mut egui::Ui, text: &str, uri: Option<&str>, color: egui::Color32) -> Option<Action> {
+fn link(
+    ui: &mut egui::Ui,
+    text: &str,
+    uri: Option<&str>,
+    color: egui::Color32,
+) -> (Option<Action>, egui::Response) {
     match uri.and_then(page_of) {
-        Some(page) => theme::link(ui, text, line_font(), color)
-            .clicked()
-            .then_some(Action::Open(page)),
+        Some(page) => {
+            let response = theme::link(ui, text, line_font(), color);
+            (response.clicked().then_some(Action::Open(page)), response)
+        }
         None => {
-            theme::text(ui, text, line_font(), color);
-            None
+            let response = theme::text(ui, text, line_font(), color).interact(Sense::click());
+            (None, response)
         }
     }
 }

@@ -605,6 +605,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         ) {
                             app.actions.push(Action::Open(Page::Settings));
                         }
+                        // Spindle: the listening counts, wherever the line sits
+                        // or when it is hidden.
+                        if super::widgets::menu_item(
+                            ui,
+                            &palette,
+                            Some(Icon::Clock),
+                            &gettext(locale, "Listening stats"),
+                        ) {
+                            app.actions.push(Action::ShowDialog(
+                                crate::model::Dialog::ListeningStats,
+                            ));
+                        }
                         if super::widgets::menu_item(
                             ui,
                             &palette,

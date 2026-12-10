@@ -292,6 +292,9 @@ pub struct Settings {
     /// Spindle: the line across the bottom of the window with the songs and
     /// time played this session, today, this year and in all.
     pub listening_line: bool,
+    /// Spindle: the listening counts sit at the foot of the sidebar instead
+    /// of across the bottom of the window.
+    pub listening_in_sidebar: bool,
     pub gapless: bool,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
@@ -544,6 +547,7 @@ impl Default for Settings {
             memory_saver: None,
             // Off in tests, whose layouts measure the window without it.
             listening_line: !cfg!(test),
+            listening_in_sidebar: false,
             gapless: true,
             audio_device: None,
             local_files_folder: None,

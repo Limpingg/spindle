@@ -1207,6 +1207,19 @@ impl ApiClient {
             .and_then(|snapshot| snapshot.snapshot_id)
     }
 
+    /// Spindle: follows or unfollows a Spotify user.
+    pub async fn set_following_user(&self, id: &str, follow: bool) -> Result<()> {
+        let method = if follow { Method::PUT } else { Method::DELETE };
+        self.write(
+            method,
+            "/me/following",
+            &[("type", "user".to_string()), ("ids", id.to_string())],
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
     pub async fn follow_playlist(&self, id: &str) -> Result<()> {
         self.write(
             Method::PUT,

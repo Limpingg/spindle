@@ -1280,10 +1280,18 @@ pub struct JamSession {
 /// social-connect service Spotify's own apps do (it has no public API), with
 /// `activate=true` so the Jam shows on the account's other devices.
 /// Friends join through https://open.spotify.com/socialsession/<token>.
-pub async fn start_jam(session: &Session, http: &reqwest::Client) -> anyhow::Result<JamSession> {
+///
+/// `device` is the device that plays the Jam when it is not this session's
+/// own (Soloist, Spotify's player, which Spindle drives over Connect).
+pub async fn start_jam(
+    session: &Session,
+    http: &reqwest::Client,
+    device: Option<&str>,
+) -> anyhow::Result<JamSession> {
+    let device = device.unwrap_or(session.device_id());
+    log::info!("jam: starting on device {device}");
     let path = format!(
-        "/social-connect/v2/sessions/current_or_new?activate=true&local_device_id={}&type=REMOTE",
-        session.device_id()
+        "/social-connect/v2/sessions/current_or_new?activate=true&local_device_id={device}&type=REMOTE"
     );
     let response = jam_request(session, http, reqwest::Method::GET, &path).await?;
     let status = response.status();
@@ -1296,12 +1304,32 @@ pub async fn start_jam(session: &Session, http: &reqwest::Client) -> anyhow::Res
     parse_jam(&body).ok_or_else(|| anyhow::anyhow!("Spotify answered without a Jam. Try again."))
 }
 
+/// Spindle: the Jam running now, read only (never starts one), for who is
+/// in it. `None` when Spotify says there is none.
+pub async fn current_jam(
+    session: &Session,
+    http: &reqwest::Client,
+) -> anyhow::Result<Option<JamSession>> {
+    let path = "/social-connect/v2/sessions/current";
+    let response = jam_request(session, http, reqwest::Method::GET, path).await?;
+    let status = response.status();
+    if status == reqwest::StatusCode::NOT_FOUND || status == reqwest::StatusCode::NO_CONTENT {
+        return Ok(None);
+    }
+    let body = response.text().await.unwrap_or_default();
+    anyhow::ensure!(status.is_success(), "{}", jam_failure(status.as_u16(), &body));
+    Ok(parse_jam(&body))
+}
+
 /// Spindle: ends the Jam `id` for everyone, as its host.
-pub async fn end_jam(session: &Session, http: &reqwest::Client, id: &str) -> anyhow::Result<()> {
-    let path = format!(
-        "/social-connect/v3/sessions/{id}?local_device_id={}",
-        session.device_id()
-    );
+pub async fn end_jam(
+    session: &Session,
+    http: &reqwest::Client,
+    id: &str,
+    device: Option<&str>,
+) -> anyhow::Result<()> {
+    let device = device.unwrap_or(session.device_id());
+    let path = format!("/social-connect/v3/sessions/{id}?local_device_id={device}");
     let response = jam_request(session, http, reqwest::Method::DELETE, &path).await?;
     let status = response.status();
     // Already gone counts as ended.

@@ -597,8 +597,17 @@ impl Engine {
             None => Self::start_player(config, &session, &notify)?,
         };
 
+        // Spindle: a name the listener chose goes to Soloist, the player
+        // that plays; the built-in player's connection carries it marked, so
+        // Spotify's device list never shows the same name twice.
+        let chosen = config.device_name.trim();
+        let connect_name = if chosen.is_empty() || chosen == "Spindle" {
+            config.device_name.clone()
+        } else {
+            format!("{chosen} (built-in)")
+        };
         let connect_config = ConnectConfig {
-            name: config.device_name.clone(),
+            name: connect_name,
             device_type: DeviceType::Computer,
             initial_volume: config.initial_volume,
             disable_volume: false,

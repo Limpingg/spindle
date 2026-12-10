@@ -309,6 +309,13 @@ pub enum ApiRequest {
         id: String,
         follow: bool,
     },
+    /// Spindle: follows or unfollows a Spotify user (a friend in Listening
+    /// activity).
+    FollowUser {
+        id: String,
+        name: String,
+        follow: bool,
+    },
     SavedTracks {
         offset: u32,
         generation: u64,
@@ -562,6 +569,12 @@ pub enum ApiResponse {
         id: String,
         message: String,
         result: ApiResult<Option<String>>,
+    },
+    /// Spindle: the answer to [`ApiRequest::FollowUser`].
+    UserFollowChanged {
+        name: String,
+        followed: bool,
+        result: ApiResult<()>,
     },
     PlaylistFollowChanged {
         id: String,
@@ -954,9 +967,13 @@ pub enum Command {
     /// Spindle: the Web API search, after the session's search failed.
     WebSearch { query: String, serial: u64 },
     /// Spindle: start a Jam hosted on this device, or read the one running.
-    StartJam,
+    /// Spindle: the device that plays the Jam: Soloist's when it plays
+    /// here, the built-in player's (this session's) otherwise.
+    StartJam(Option<String>),
     /// Spindle: end the Jam with this session id.
-    EndJam(String),
+    EndJam(String, Option<String>),
+    /// Spindle: reads the running Jam for who is in it, never starting one.
+    CheckJam,
     /// Read Spotify's play counts for an album's songs or an artist's
     /// popular songs, by the album's or the artist's URI.
     PlayCounts {
@@ -1187,6 +1204,8 @@ pub enum Event {
     },
     /// Spindle: the Jam this device hosts, or why it did not start.
     JamStarted(Result<session_reads::JamSession, String>),
+    /// Spindle: the running Jam, or `None` when it ended elsewhere.
+    JamChecked(Result<Option<session_reads::JamSession>, String>),
     /// Spindle: the Jam ended, or why ending it failed.
     JamEnded(Result<(), String>),
     /// A user id resolved to a display name and avatar (each `None` when
@@ -2959,8 +2978,9 @@ impl Worker {
                 Command::UserNames(ids) => self.fetch_user_names(ids),
                 Command::ArtistListeners(id) => self.fetch_artist_listeners(id),
                 Command::CreateFolder(name) => self.create_folder(name),
-                Command::StartJam => self.start_jam(),
-                Command::EndJam(id) => self.end_jam(id),
+                Command::StartJam(device) => self.start_jam(device),
+                Command::EndJam(id, device) => self.end_jam(id, device),
+                Command::CheckJam => self.check_jam(),
                 Command::PlayCounts { uri, generation } => self.fetch_play_counts(uri, generation),
                 Command::FriendActivity(generation) => self.fetch_friend_activity(generation),
                 Command::LoadLikedSongsCache { generation } => {
@@ -5267,7 +5287,7 @@ impl Worker {
         });
     }
 
-    fn start_jam(&self) {
+    fn start_jam(&self, device: Option<String>) {
         let Some(engine) = self.engine.clone().filter(|_| self.signed_in) else {
             self.emit(Event::JamStarted(Err(
                 "A Jam needs local playback. Try again when connected.".into(),
@@ -5282,7 +5302,7 @@ impl Worker {
                 Err(error) => Err(error),
                 Ok(http) => match tokio::time::timeout(
                     RADIO_TIMEOUT,
-                    session_reads::start_jam(engine.session(), &http),
+                    session_reads::start_jam(engine.session(), &http, device.as_deref()),
                 )
                 .await
                 {
@@ -5298,7 +5318,32 @@ impl Worker {
         });
     }
 
-    fn end_jam(&self, id: String) {
+    fn check_jam(&self) {
+        let Some(engine) = self.engine.clone().filter(|_| self.signed_in) else {
+            return;
+        };
+        let http = crate::http::build_collection_client(&self.engine_config.proxy);
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let result = match http {
+                Err(error) => Err(error),
+                Ok(http) => match tokio::time::timeout(
+                    RADIO_TIMEOUT,
+                    session_reads::current_jam(engine.session(), &http),
+                )
+                .await
+                {
+                    Ok(result) => result.map_err(|error| format!("{error:#}")),
+                    Err(_) => Err("Spotify took too long to answer.".into()),
+                },
+            };
+            let _ = events.send(Event::JamChecked(result));
+            waker.wake();
+        });
+    }
+
+    fn end_jam(&self, id: String, device: Option<String>) {
         let Some(engine) = self.engine.clone().filter(|_| self.signed_in) else {
             self.emit(Event::JamEnded(Err(
                 "Ending the Jam needs local playback. Try again when connected.".into(),
@@ -5313,7 +5358,7 @@ impl Worker {
                 Err(error) => Err(error),
                 Ok(http) => match tokio::time::timeout(
                     RADIO_TIMEOUT,
-                    session_reads::end_jam(engine.session(), &http, &id),
+                    session_reads::end_jam(engine.session(), &http, &id, device.as_deref()),
                 )
                 .await
                 {
@@ -5688,9 +5733,9 @@ fn operation_for(api: &ApiGateway, request: &ApiRequest) -> Operation {
         ApiRequest::SearchPlaylists { .. } => Operation::PlaylistSearch,
         ApiRequest::NewReleases { .. } => Operation::UserData,
         ApiRequest::NewReleaseTracks { .. } => Operation::Catalog,
-        ApiRequest::HiddenSongs { .. } | ApiRequest::SetHiddenInPlaylist { .. } => {
-            Operation::UserData
-        }
+        ApiRequest::HiddenSongs { .. }
+        | ApiRequest::SetHiddenInPlaylist { .. }
+        | ApiRequest::FollowUser { .. } => Operation::UserData,
         ApiRequest::SearchCatalogue { .. } => Operation::CatalogSearch,
         ApiRequest::Search { .. } => Operation::PlaylistSearch,
         ApiRequest::PlaySearch { kind, .. } | ApiRequest::SearchMore { kind, .. }
@@ -6388,6 +6433,11 @@ async fn handle(
             )),
             id: playlist_id,
             message: String::new(),
+        },
+        ApiRequest::FollowUser { id, name, follow } => ApiResponse::UserFollowChanged {
+            result: routed!(set_following_user(&id, follow)),
+            name,
+            followed: follow,
         },
         ApiRequest::FollowPlaylist { id, follow } => ApiResponse::PlaylistFollowChanged {
             result: if follow {
