@@ -515,6 +515,12 @@ pub(crate) fn run() -> eframe::Result<()> {
     if let Some(name) = cli.device_name {
         settings.device_name = name;
     }
+    // Spindle: every play goes through Soloist, Spotify's own player, so it
+    // counts for Recently played, On Repeat and Wrapped. The built-in player
+    // never reports plays, so it is never offered here.
+    if guarded {
+        settings.soloist_enabled = true;
+    }
     fastframe_titlebar::init();
     fastframe_titlebar::set_enabled(settings.custom_titlebar);
     // Colour emoji: the fonts are found off this thread. A demo capture
@@ -560,6 +566,7 @@ pub(crate) fn run() -> eframe::Result<()> {
     #[allow(unused_mut)]
     let mut app = app::App::new(&waker, dirs, settings, options);
     if guarded {
+        app.force_soloist();
         app.remember_newest_run();
         app.enable_desktop_themes();
     }

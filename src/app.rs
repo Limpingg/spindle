@@ -1011,6 +1011,11 @@ pub struct App {
     /// Spindle: whether Soloist played on the last pass, to notice a fall
     /// back to the built-in player.
     was_on_soloist: bool,
+    /// Spindle: Soloist is the only player on this computer. The built-in
+    /// player is never offered, and a song it starts moves to Soloist.
+    pub(crate) soloist_forced: bool,
+    /// When the built-in player was last moved over to Soloist.
+    built_in_redirected_at: Option<Instant>,
     /// Spindle: when Soloist stopped being the player without the listener
     /// choosing another device, waiting for the built-in player to start.
     soloist_left_at: Option<Instant>,
@@ -1695,6 +1700,8 @@ impl App {
             },
             sleep: None,
             was_on_soloist: false,
+            soloist_forced: false,
+            built_in_redirected_at: None,
             soloist_left_at: None,
             chose_device_at: None,
             row_picker: None,
@@ -2177,6 +2184,13 @@ impl App {
 
     /// Soloist's own local process still uses the remote command path and
     /// queue capabilities. Its private audio route is tracked separately.
+    /// Spindle: makes Soloist the only player on this computer (a real
+    /// run; tests and demos keep the choice).
+    pub fn force_soloist(&mut self) {
+        self.soloist_forced = true;
+        self.settings.soloist_enabled = true;
+    }
+
     pub fn targets_own_soloist(&self) -> bool {
         matches!(self.target(), Target::Remote(Some(id)) if self.soloist_device_id.as_ref() == Some(&id))
     }
@@ -6181,7 +6195,42 @@ impl App {
 
     /// Spindle: says once when music that played through Soloist moves to
     /// the built-in player, whose plays do not reach Spotify's history.
+    /// Spindle, with Soloist forced: a song the built-in player started
+    /// (Spotify moved playback to its Connect device, or a session carried
+    /// it on) moves to Soloist, which reports the play. While Soloist is
+    /// away, the built-in player pauses and Soloist picks the song up when
+    /// it is back.
+    fn redirect_built_in(&mut self) {
+        let playing_here = self.local_ready
+            && self.local.is_active()
+            && self.now_playing().is_some_and(|now| now.local && now.playing);
+        // Moved already, or paused here: nothing for the built-in player.
+        if !playing_here
+            || self
+                .built_in_redirected_at
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(5))
+        {
+            return;
+        }
+        self.built_in_redirected_at = Some(Instant::now());
+        match self.soloist_device_id.clone() {
+            Some(id) if matches!(self.soloist_status, crate::soloist::Status::Ready { .. }) => {
+                log::info!("the built-in player started a song; moving it to Soloist");
+                self.transfer_remote(id, true);
+            }
+            _ => {
+                log::info!("the built-in player started a song while Soloist is away; pausing it");
+                self.backend.player(PlayerCommand::Toggle);
+                self.soloist_resume = true;
+            }
+        }
+    }
+
     fn note_soloist_fallback(&mut self) {
+        if self.soloist_forced {
+            self.redirect_built_in();
+            return;
+        }
         const WAIT: Duration = Duration::from_secs(15);
         let on_soloist = self.targets_own_soloist();
         if self.was_on_soloist && !on_soloist {
@@ -14907,6 +14956,8 @@ impl App {
                     self.save_session();
                 }
             }
+            Action::UseBuiltInPlayer if self.soloist_forced => {}
+            Action::SetSoloist(false) if self.soloist_forced => {}
             Action::UseBuiltInPlayer => {
                 if self.settings.soloist_enabled {
                     self.apply(Action::SetSoloist(false), ctx);
@@ -18692,6 +18743,19 @@ mod tests {
 
     /// Saving the edit dialog sends the public flag only when its switch
     /// was used; a playlist nothing has described keeps whatever it was.
+    /// Spindle: with Soloist forced, the built-in player cannot be chosen
+    /// back, from setup or from Settings.
+    #[test]
+    fn forced_soloist_cannot_be_turned_off() {
+        let mut app = headless_app();
+        let ctx = egui::Context::default();
+        app.force_soloist();
+        app.apply(Action::SetSoloist(false), &ctx);
+        assert!(app.settings.soloist_enabled);
+        app.apply(Action::UseBuiltInPlayer, &ctx);
+        assert!(app.settings.soloist_enabled);
+    }
+
     /// Spindle: Invite collaborators asks Spotify to open the playlist to
     /// anyone with its link, and Stop collaborating closes it again.
     #[test]

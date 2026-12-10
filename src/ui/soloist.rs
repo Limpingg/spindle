@@ -142,7 +142,10 @@ pub fn onboarding(app: &mut App, ui: &mut egui::Ui) {
                         let offered =
                             matches!(app.soloist_status, Status::Failed(Failure::BadBuild))
                                 && app.soloist_retry_at.is_none();
+                        // Spindle: with Soloist forced there is no other
+                        // player to offer.
                         if !offered
+                            && !app.soloist_forced
                             && theme::link(
                                 ui,
                                 gettext(locale, "Use the built-in player"),
@@ -702,7 +705,7 @@ fn failed(app: &mut App, ui: &mut egui::Ui, failure: &Failure) {
     ui.add_space(24.0);
     // Only Spotify's next build helps a bad one, so the built-in player
     // comes first, and trying again looks for that build.
-    if *failure == Failure::BadBuild {
+    if *failure == Failure::BadBuild && !app.soloist_forced {
         if super::login::big_button(ui, app, &gettext(locale, "Use the built-in player")) {
             app.actions.push(Action::UseBuiltInPlayer);
         }
@@ -814,6 +817,15 @@ pub fn banner(app: &mut App, ui: &mut egui::Ui) {
         ),
         _ => (reconnecting, browsing, true, vec![]),
     };
+    // Spindle: with Soloist forced, the built-in player is never offered.
+    let buttons = if app.soloist_forced {
+        buttons
+            .into_iter()
+            .filter(|(_, action)| !matches!(action, Action::UseBuiltInPlayer))
+            .collect()
+    } else {
+        buttons
+    };
     super::banner(app, ui, &title, &text, busy, buttons, None);
 }
 
@@ -880,7 +892,7 @@ pub(super) fn rows(app: &App) -> [RowText<'static>; ROWS] {
                 "Go back to the built-in player. Your key stays saved.",
             ),
         )
-        .when(enabled),
+        .when(enabled && !app.soloist_forced),
     ]
 }
 
@@ -979,11 +991,13 @@ pub(super) fn settings(
     filtered_row(ui, &palette, needle, section, &rows[ACCESS], |ui| {
         super::settings::spotify_access_control(app, ui);
     });
-    filtered_row(ui, &palette, needle, section, &rows[TURN_OFF], |ui| {
-        if theme::pill_button(ui, &palette, &gettext(locale, "Turn off"), false).clicked() {
-            app.actions.push(Action::SetSoloist(false));
-        }
-    });
+    if !app.soloist_forced {
+        filtered_row(ui, &palette, needle, section, &rows[TURN_OFF], |ui| {
+            if theme::pill_button(ui, &palette, &gettext(locale, "Turn off"), false).clicked() {
+                app.actions.push(Action::SetSoloist(false));
+            }
+        });
+    }
     if needle.is_empty() {
         // Spindle: it reads as a link: full text colour and the arrow
         // out, as the Connect panel's help links have.

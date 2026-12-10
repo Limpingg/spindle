@@ -392,8 +392,10 @@ fn output_choices(app: &mut App, ui: &mut egui::Ui) {
 /// Every output the Connect panel offers, ranked, with this computer's id
 /// and the active output's id.
 /// Whether Soloist stands in for the built-in player as this computer.
+/// Spindle: with Soloist forced the built-in player is never a choice,
+/// even while Soloist is away.
 fn hide_builtin(app: &App) -> bool {
-    app.soloist_device_id.is_some() && !app.local.is_active()
+    (app.soloist_forced || app.soloist_device_id.is_some()) && !app.local.is_active()
 }
 
 fn output_rows(app: &App) -> (Vec<OutputRow>, Option<String>, Option<String>) {
