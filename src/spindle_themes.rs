@@ -33,6 +33,44 @@ pub const FILES: &[(&str, &str)] = &[
         "Pompeii Utility.json",
         include_str!("../assets/themes/Pompeii Utility.json"),
     ),
+    (
+        "Oh Yeah.json",
+        include_str!("../assets/themes/Oh Yeah.json"),
+    ),
+    (
+        "Melt.json",
+        include_str!("../assets/themes/Melt.json"),
+    ),
+    (
+        "Gap Year.json",
+        include_str!("../assets/themes/Gap Year.json"),
+    ),
+    (
+        "Liim Lasalle Loves You.json",
+        include_str!("../assets/themes/Liim Lasalle Loves You.json"),
+    ),
+    (
+        "The Melodic Blue.json",
+        include_str!("../assets/themes/The Melodic Blue.json"),
+    ),
+    (
+        "Samara Cyn.json",
+        include_str!("../assets/themes/Samara Cyn.json"),
+    ),
+    (
+        "Charm.json",
+        include_str!("../assets/themes/Charm.json"),
+    ),
+];
+
+/// Earlier colours of a theme: a file still holding them was never touched
+/// by the listener, so [`install`] writes the newer colours over it.
+const OLD: &[(&str, &str)] = &[
+    ("Nitrous.json", include_str!("../assets/themes/old/Nitrous-1.json")),
+    (
+        "Pompeii Utility.json",
+        include_str!("../assets/themes/old/Pompeii Utility-1.json"),
+    ),
 ];
 
 /// The theme called `name` ("Midnight"), read into Spindle's palette.
@@ -62,6 +100,14 @@ pub fn install(directory: &Path) -> std::io::Result<()> {
     let before = installed.len();
     for (name, contents) in FILES {
         if installed.contains(*name) {
+            // Colours that changed since reach a file left as it was written.
+            let path = directory.join(name);
+            let untouched = std::fs::read_to_string(&path).is_ok_and(|text| {
+                OLD.iter().any(|(old, was)| old == name && text == *was)
+            });
+            if untouched {
+                std::fs::write(&path, contents)?;
+            }
             continue;
         }
         let path = directory.join(name);
@@ -118,6 +164,21 @@ mod tests {
                 "{name}: the glyph on the accent"
             );
         }
+    }
+
+    #[test]
+    fn newer_colours_reach_an_untouched_file_and_spare_an_edited_one() {
+        let folder = std::env::temp_dir().join(format!("spindle-themes-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        install(&folder).unwrap();
+        let nitrous = folder.join("Nitrous.json");
+        let pompeii = folder.join("Pompeii Utility.json");
+        std::fs::write(&nitrous, OLD[0].1).unwrap();
+        std::fs::write(&pompeii, "{ \"mine\": true }").unwrap();
+        install(&folder).unwrap();
+        assert_ne!(std::fs::read_to_string(&nitrous).unwrap(), OLD[0].1);
+        assert_eq!(std::fs::read_to_string(&pompeii).unwrap(), "{ \"mine\": true }");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

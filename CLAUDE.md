@@ -580,6 +580,18 @@ better themes.
   (the artwork is the label's and the repository is public). A theme
   backdrop drawn from the cover Spotify serves at run time, or from a
   picture of his own in the themes folder, is the open idea.
+- 1.0.8: seven more record palettes, from the covers Spotify serves
+  (looked at here, never shipped): Oh Yeah (Steve Lacy: navy and hot
+  pink), Melt (Not For Radio: black and forest green), Gap Year (Laila!:
+  cobalt), Liim Lasalle Loves You (wall green and brick), The Melodic
+  Blue (Baby Keem: slate and coral), Charm (Clairo: cream and rust, from
+  her artist picture since the album was not served) and Samara Cyn (film
+  greys, from her artist picture). Nitrous (white and black) and Pompeii
+  Utility (cream, brown and tiger orange) were redone from their real
+  covers; `spindle_themes::OLD` lets `install` replace a file that still
+  holds earlier colours. Covers are reachable with curl from i.scdn.co
+  once the Spotify connector's search gives the address. "Radio" in
+  Nick's list was never identified.
 - Background picture (1.0.7, Settings > Appearance, `settings.backdrop`
   Off / Song playing / Keep this cover with `backdrop_url`, off by
   default): `ui::page_backdrop` paints the cover behind the page pane

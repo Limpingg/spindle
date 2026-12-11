@@ -23,7 +23,7 @@ audio device.
 - Synced lyrics, the queue, a sleep timer, and what your friends are
   listening to
 - Equalizer
-- Themes: fifteen of Spindle's own (Blackout, Midnight, Neon, Igor,
+- Themes: twenty-two of Spindle's own (Blackout, Midnight, Neon, Igor,
   Flower Boy and more), your own accent colour, a palette file you write, and the
   cover of the song playing behind the page
 - Updates itself when a new version comes out
