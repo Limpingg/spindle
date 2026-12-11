@@ -17,9 +17,8 @@ use std::time::Duration;
 
 /// The Discord application the card is published under, made by Nick on
 /// discord.com/developers and named "Spindle" (the name Discord prints
-/// after "Listening to"). Empty until he makes one; Settings takes an ID
-/// meanwhile.
-pub const DEFAULT_APP_ID: &str = "";
+/// after "Listening to"), made 2026-12-10. An ID is public, not a secret.
+pub const DEFAULT_APP_ID: &str = "1580769921929973895";
 
 /// The application ID in force: the listener's own when it looks like one
 /// (Discord's IDs are 17 to 20 digits), else the default.

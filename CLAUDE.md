@@ -543,12 +543,12 @@ sends only a new song, a seek (start moved over 4 s, once per 5 s) or a
 clear (paused, episode, switch off). Looks for Discord every 30 s while
 there is a song and no pipe. Never in demo (`offline`).
 Settings > Gaming and extras: "Show my song on Discord"
-(`discord_presence`, on by default, Playback rows index 22) and, while
-`discord::DEFAULT_APP_ID` is empty, a Discord application ID field
-(`discord_app_id`, index 23). The card needs a Discord application named
-Spindle (its name is what follows "Listening to"); only Nick's Discord
-account makes one. Once he sends the ID, set DEFAULT_APP_ID and the field
-goes away for everyone. Never tried against a real Discord.
+(`discord_presence`, on by default, Playback rows index 22). The card is
+published under Nick's Discord application "Spindle", ID
+1580769921929973895 (`discord::DEFAULT_APP_ID`, made in his developer
+portal 2026-12-10; the name is what follows "Listening to"). The ID field
+(`discord_app_id`, index 23) shows only if the default is ever empty.
+Never tried against a real Discord.
 
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
