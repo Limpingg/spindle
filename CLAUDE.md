@@ -475,6 +475,35 @@ Same release, after Nick's "Finish it all":
   or an F key and are re-registered when they change (`Hotkeys::set` takes
   the bindings; while one is being chosen they let go).
 
+## Council and bug hunt on 1.0.2 (1.0.3, 2026-12-10)
+
+Eight reviewers on four models (Fable, Opus, Sonnet, Haiku). Fixed:
+- Quiet (`App::quiet`: behind a game, hidden or in the tray): `next_pass`
+  waits for the real playback poll (15 s) instead of upstream's 4 s remote
+  pass, which forced Soloist had turned on for every gaming session; the
+  friends poll and the idle Jam check stop. The idle Jam check is every
+  30 s with the Queue or Connect panel open, else every 2 minutes.
+- Jam: checks carry an epoch (`jam_epoch`), so a late answer never brings
+  back a Jam just ended or ends one just started; a check with no engine
+  still answers; a new Jam resets the invite card and people view; Start
+  during a live Jam keeps its device.
+- Forced Soloist: setup shows "Not now"; with Soloist away, controls and
+  Transfer still reach a phone or TV (`elsewhere` in `apply`);
+  `redirect_built_in` pauses after two failed moves and toasts when
+  Soloist is away; Soloist's failure texts no longer point at the built-in
+  player.
+- Shortcuts: overrides match modifiers exactly (`keys::take_exact`), run
+  before any default is let go, and leave caret keys to text fields; a
+  game key must parse for global-hotkey (`hotkeys::valid`), and the letter
+  F alone is refused.
+- `WakeReconnect` clears the drop count; an unreadable listening.json is
+  renamed aside, not overwritten; a failed follow rereads the profile;
+  profile ids are percent encoded; sign-windows.sh needs all six secrets;
+  sleep timer offers 5 and 10 minutes.
+Not done: listening counts a song once when repeated back to back; no
+Pause command (the built-in player is paused with Toggle); tests for
+game_mode, hotkeys, after_wake, check_jam and redirect_built_in.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

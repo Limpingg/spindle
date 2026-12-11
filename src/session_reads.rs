@@ -1285,9 +1285,12 @@ pub struct ProfileView {
 /// then who follows them and whom they follow (each left empty when it
 /// fails).
 pub async fn profile_view(session: &Session, user_id: &str) -> anyhow::Result<ProfileView> {
+    // Old usernames hold spaces and other characters a path cannot.
+    let encoded = urlencoding::encode(user_id).into_owned();
+    let path_id = encoded.as_str();
     let bytes = session
         .spclient()
-        .get_user_profile(user_id, Some(50), Some(10))
+        .get_user_profile(path_id, Some(50), Some(10))
         .await?;
     let json: serde_json::Value = serde_json::from_slice(&bytes)?;
     let mut view = profile_view_from_json(&json, user_id);
@@ -1298,8 +1301,8 @@ pub async fn profile_view(session: &Session, user_id: &str) -> anyhow::Result<Pr
             .unwrap_or_default()
     };
     let (followers, following) = tokio::join!(
-        session.spclient().get_user_followers(user_id),
-        session.spclient().get_user_following(user_id)
+        session.spclient().get_user_followers(path_id),
+        session.spclient().get_user_following(path_id)
     );
     view.follower_people = people(followers.ok().map(|bytes| bytes.to_vec()));
     view.following_people = people(following.ok().map(|bytes| bytes.to_vec()));

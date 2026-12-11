@@ -974,6 +974,8 @@ pub enum Command {
     EndJam(String, Option<String>),
     /// Spindle: reads the running Jam for who is in it, never starting one.
     CheckJam,
+    /// Spindle: a reconnect after the computer woke.
+    WakeReconnect,
     /// Spindle: a person's profile page, by user id.
     Profile(String),
     /// Read Spotify's play counts for an album's songs or an artist's
@@ -2876,6 +2878,13 @@ impl Worker {
                     self.finish_playback_authorization(attempt)
                 }
                 Command::Reconnect => self.reconnect_engine(),
+                // Spindle: drops from before the computer slept say nothing
+                // about the connection now, so a wake starts the count over
+                // (three lid opens would otherwise end local playback).
+                Command::WakeReconnect => {
+                    self.reconnects.clear();
+                    self.reconnect_engine();
+                }
                 Command::PlaybackStalled => self.on_playback_stalled(),
                 Command::StalledSessionCheck { attempt } => self.check_stalled_session(attempt),
                 Command::RetryEngine { generation } => self.retry_engine(generation),
@@ -5357,6 +5366,11 @@ impl Worker {
 
     fn check_jam(&self) {
         let Some(engine) = self.engine.clone().filter(|_| self.signed_in) else {
+            // Answered all the same: the app waits for one answer a check.
+            let _ = self
+                .events
+                .send(Event::JamChecked(Err("not signed in".into())));
+            self.waker.wake();
             return;
         };
         let http = crate::http::build_collection_client(&self.engine_config.proxy);

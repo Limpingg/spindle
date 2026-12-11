@@ -125,7 +125,9 @@ pub fn onboarding(app: &mut App, ui: &mut egui::Ui) {
                             });
                         ui.add_space(18.0);
                         let locale = app.locale;
-                        if app.soloist_setup_optional {
+                        // Spindle: with Soloist forced, setup can still wait:
+                        // browsing and playing on a phone or TV work without it.
+                        if app.soloist_setup_optional || app.soloist_forced {
                             if theme::link(
                                 ui,
                                 gettext(locale, "Not now"),

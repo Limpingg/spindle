@@ -1023,6 +1023,11 @@ pub struct App {
     jam_checking: bool,
     /// The check has once answered a running Jam, so its "none" is trusted.
     jam_check_works: bool,
+    /// Bumped whenever the Jam is started or ended here; a check answers
+    /// only for the epoch it was asked in, so a late answer never brings
+    /// back a Jam just ended or ends one just started.
+    jam_epoch: u32,
+    jam_check_epoch: u32,
     /// Spindle: the Queue panel shows who is in the Jam.
     pub(crate) jam_people_open: bool,
     /// Spindle: the invite card at the top of the Jam's queue was closed.
@@ -1037,6 +1042,8 @@ pub struct App {
     pub(crate) soloist_forced: bool,
     /// When the built-in player was last moved over to Soloist.
     built_in_redirected_at: Option<Instant>,
+    /// Moves tried in a row while the built-in player kept playing.
+    built_in_redirects: u8,
     /// Spindle: when Soloist stopped being the player without the listener
     /// choosing another device, waiting for the built-in player to start.
     soloist_left_at: Option<Instant>,
@@ -1729,12 +1736,15 @@ impl App {
             jam_checked_at: None,
             jam_checking: false,
             jam_check_works: false,
+            jam_epoch: 0,
+            jam_check_epoch: 0,
             jam_people_open: false,
             jam_invite_closed: false,
             last_pass_wall: None,
             woke_at: None,
             soloist_forced: false,
             built_in_redirected_at: None,
+            built_in_redirects: 0,
             soloist_left_at: None,
             chose_device_at: None,
             row_picker: None,
@@ -3427,13 +3437,17 @@ impl App {
                 }
                 Event::JamChecked(result) => {
                     self.jam_checking = false;
-                    // A Jam started on another device.
-                    if matches!(self.jam, crate::model::JamState::Off)
+                    if self.jam_check_epoch != self.jam_epoch {
+                        log::info!("jam: a check from before the last change is dropped");
+                    } else if matches!(self.jam, crate::model::JamState::Off)
                         && let Ok(Some(session)) = &result
                     {
+                        // A Jam started on another device.
                         log::info!("jam: found one running elsewhere");
                         self.jam_check_works = true;
                         self.jam_device = None;
+                        self.jam_people_open = false;
+                        self.jam_invite_closed = false;
                         self.jam = crate::model::JamState::Live(session.clone());
                     } else if matches!(self.jam, crate::model::JamState::Live(_)) {
                         match result {
@@ -3454,6 +3468,13 @@ impl App {
                     }
                 }
                 Event::JamStarted(result) => {
+                    self.jam_epoch = self.jam_epoch.wrapping_add(1);
+                    self.jam_check_works = false;
+                    // A new Jam shows its invite card and its queue again.
+                    if !matches!(self.jam, crate::model::JamState::Live(_)) {
+                        self.jam_people_open = false;
+                        self.jam_invite_closed = false;
+                    }
                     self.jam = match result {
                         Ok(session) => crate::model::JamState::Live(session),
                         Err(message) => crate::model::JamState::Failed(message),
@@ -3461,6 +3482,11 @@ impl App {
                 }
                 Event::JamEnded(result) => match result {
                     Ok(()) => {
+                        self.jam_epoch = self.jam_epoch.wrapping_add(1);
+                        self.jam_check_works = false;
+                        // Spotify takes a moment to forget the Jam: no look
+                        // for it right away.
+                        self.jam_checked_at = Some(Instant::now());
                         self.jam = crate::model::JamState::Off;
                         if matches!(self.dialog, Some(Dialog::Jam)) {
                             self.dialog = None;
@@ -5211,7 +5237,12 @@ impl App {
             }
             // Spindle: friends are read whenever the session is up, not only
             // with the panel open, so the panel never opens on a stale list.
-            if (self.show_friends_panel || self.local_ready) && !self.friends_in_flight {
+            // Not behind a game or in the tray: the first pass after shows
+            // a list older than the poll and reads it then.
+            if (self.show_friends_panel || self.local_ready)
+                && !self.friends_in_flight
+                && !self.quiet()
+            {
                 let poll = if self.show_friends_panel {
                     FRIENDS_POLL
                 } else {
@@ -6288,6 +6319,10 @@ impl App {
     fn handle_hotkeys(&mut self, ctx: &egui::Context) {
         // Spindle: while a game key is being chosen, the old one lets go so
         // the press reaches the editor.
+        // A key left waiting when the editor closed or the window hid.
+        if !matches!(self.dialog, Some(Dialog::EditShortcuts)) || self.window_hidden {
+            self.capturing_key = None;
+        }
         let choosing_game_key = self
             .capturing_key
             .is_some_and(|id| id.starts_with("game_"));
@@ -6309,10 +6344,19 @@ impl App {
     fn check_jam(&mut self) {
         // Spindle: also every 30 s with no Jam here, so one started on the
         // phone, the Spotify app or a TV shows in the strip and the Queue.
+        // With no Jam and nobody looking (a game, the tray) nothing is asked;
+        // with the Queue or Connect panel open the look comes every 30 s,
+        // otherwise every two minutes.
         let live = matches!(self.jam, crate::model::JamState::Live(_));
         let idle = matches!(self.jam, crate::model::JamState::Off);
-        let every = if live && self.show_queue_panel { 15 } else { 30 };
+        let watching = self.show_queue_panel || self.show_devices;
+        let every = match (live, watching) {
+            (true, true) => 15,
+            (true, false) | (false, true) => 30,
+            (false, false) => 120,
+        };
         if !(live || idle)
+            || (idle && self.quiet())
             || !self.local_ready
             || self.offline
             || self.jam_checking
@@ -6324,6 +6368,7 @@ impl App {
         }
         self.jam_checked_at = Some(Instant::now());
         self.jam_checking = true;
+        self.jam_check_epoch = self.jam_epoch;
         self.backend.send(Command::CheckJam);
     }
 
@@ -6381,16 +6426,25 @@ impl App {
             && self.local.is_active()
             && self.now_playing().is_some_and(|now| now.local && now.playing);
         // Moved already, or paused here: nothing for the built-in player.
-        if !playing_here
-            || self
+        if !playing_here {
+            self.built_in_redirects = 0;
+            return;
+        }
+        if self
                 .built_in_redirected_at
                 .is_some_and(|at| at.elapsed() < Duration::from_secs(5))
         {
             return;
         }
         self.built_in_redirected_at = Some(Instant::now());
+        self.built_in_redirects = self.built_in_redirects.saturating_add(1);
         match self.soloist_device_id.clone() {
-            Some(id) if matches!(self.soloist_status, crate::soloist::Status::Ready { .. }) => {
+            // Two moves that did not take (a refused transfer): pause, not
+            // a third try and toast every five seconds.
+            Some(id)
+                if self.built_in_redirects <= 2
+                    && matches!(self.soloist_status, crate::soloist::Status::Ready { .. }) =>
+            {
                 log::info!("the built-in player started a song; moving it to Soloist");
                 self.transfer_remote(id, true);
             }
@@ -6398,6 +6452,10 @@ impl App {
                 log::info!("the built-in player started a song while Soloist is away; pausing it");
                 self.backend.player(PlayerCommand::Toggle);
                 self.soloist_resume = true;
+                self.toast(gettext(
+                    self.locale,
+                    "Soloist isn't running, so the song is paused to keep your history. It plays when Soloist is back (Settings > Soloist).",
+                ));
             }
         }
     }
@@ -7523,6 +7581,10 @@ impl App {
             _ => {}
         }
         if !matches!(self.profiles.get(id), Some(Loadable::Loaded(_))) {
+            // Profiles are read again when opened; a handful are kept.
+            if self.profiles.len() >= 12 {
+                self.profiles.clear();
+            }
             self.profiles.insert(id.to_string(), Loadable::Loading);
         }
         self.backend.send(Command::Profile(id.to_string()));
@@ -10424,11 +10486,18 @@ impl App {
                         self.load_profile(&id, true);
                     }
                 }
-                Err(error) => self.toast_error(
-                    // Translators: {error} is an error message.
-                    gettext(self.locale, "Couldn't change who you follow: {error}")
-                        .replace("{error}", &error.to_string()),
-                ),
+                Err(error) => {
+                    self.toast_error(
+                        // Translators: {error} is an error message.
+                        gettext(self.locale, "Couldn't change who you follow: {error}")
+                            .replace("{error}", &error.to_string()),
+                    );
+                    // The button on a profile flipped at the click: read
+                    // what Spotify holds.
+                    if let Page::Profile(id) = self.page().clone() {
+                        self.load_profile(&id, true);
+                    }
+                }
             },
             ApiResponse::PlaylistFollowChanged {
                 id,
@@ -13920,8 +13989,32 @@ impl App {
                     | Action::PlayFromRow { .. }
                     | Action::ShufflePlay(_)
             );
+        // Spindle: with Soloist forced and away, music on the phone, a TV or
+        // another computer still takes every control, and a move to one of
+        // those devices goes through. Only what would land on this computer
+        // waits for Soloist.
+        let elsewhere = self.soloist_forced
+            && match &action {
+                Action::Transfer(device) => {
+                    self.soloist_device_id.as_deref() != Some(device.as_str())
+                        && self.local_device_id.as_deref() != Some(device.as_str())
+                }
+                Action::ActivateReceiver(_) => true,
+                Action::PlayContext { .. }
+                | Action::PlaySearch { .. }
+                | Action::PlaySearchMatch { .. }
+                | Action::PlayEpisode { .. }
+                | Action::PlayUris { .. }
+                | Action::PlayFromRow { .. }
+                | Action::ShufflePlay(_) => false,
+                _ => self.remote_elsewhere().is_some_and(|remote| {
+                    remote.state.device.as_ref().and_then(|device| device.id.as_deref())
+                        != self.soloist_device_id.as_deref()
+                }),
+            };
         if self.soloist_waiting()
             && !held
+            && !elsewhere
             && matches!(
                 &action,
                 Action::PlayContext { .. }
@@ -14624,14 +14717,20 @@ impl App {
                 // Spotify answers the Jam already running rather than a new
                 // one, so asking again refreshes who is in it; a live Jam
                 // stays on screen meanwhile.
-                if !matches!(self.jam, crate::model::JamState::Live(_)) {
+                let live = matches!(self.jam, crate::model::JamState::Live(_));
+                if !live {
                     self.jam = crate::model::JamState::Starting;
                 }
+                self.jam_epoch = self.jam_epoch.wrapping_add(1);
                 // Spindle: Soloist plays here, so the Jam is its device's.
-                let device = self
-                    .targets_own_soloist()
-                    .then(|| self.soloist_device_id.clone())
-                    .flatten();
+                // A Jam already running keeps the device it was started on.
+                let device = if live {
+                    self.jam_device.clone()
+                } else {
+                    self.targets_own_soloist()
+                        .then(|| self.soloist_device_id.clone())
+                        .flatten()
+                };
                 self.jam_device = device.clone();
                 self.backend.send(Command::StartJam(device));
             }
@@ -14639,6 +14738,7 @@ impl App {
                 if let crate::model::JamState::Live(session) = &self.jam {
                     let id = session.id.clone();
                     self.jam = crate::model::JamState::Ending;
+                    self.jam_epoch = self.jam_epoch.wrapping_add(1);
                     self.backend.send(Command::EndJam(id, self.jam_device.clone()));
                 }
             }
@@ -16282,7 +16382,7 @@ impl App {
         }
         log::info!("wake: {why}; reconnecting the Spotify session");
         if self.local_ready {
-            self.backend.send(Command::Reconnect);
+            self.backend.send(Command::WakeReconnect);
         }
         self.refresh_devices();
         self.poll_remote(true);
@@ -16316,6 +16416,12 @@ impl App {
 
     /// The soonest that playback, a pending play or polling needs the logic
     /// to run again, if any of them does.
+    /// Spindle: nobody is looking: behind a fullscreen game, hidden, or in
+    /// the tray. Reads that only keep panels fresh wait until someone is.
+    fn quiet(&self) -> bool {
+        self.game_covered || self.budget == crate::power::Budget::Background
+    }
+
     fn next_pass(&self) -> Option<Duration> {
         // Spindle: a game has the focus most of the time this app runs. The
         // progress bar then moves once a second instead of four times, which
@@ -16333,9 +16439,18 @@ impl App {
         let pending = self
             .any_play_pending()
             .then_some(Duration::from_millis(120));
-        let polling = self
-            .is_connected()
-            .then(|| self.connected_repaint_interval());
+        // Spindle: Soloist is a remote device to this app, which upstream
+        // looks at every 4 s; the poll itself goes out every 15 s at most.
+        // Behind a game or in the tray the other passes did nothing but
+        // wake the app, so the pass waits for the poll.
+        let polling = self.is_connected().then(|| {
+            let interval = self.connected_repaint_interval();
+            if self.quiet() {
+                interval.max(self.regular_poll_interval())
+            } else {
+                interval
+            }
+        });
         let timers = self
             .tick_deadline()
             .map(|due| due.saturating_duration_since(Instant::now()) + PASS_SLACK);

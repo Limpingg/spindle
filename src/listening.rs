@@ -64,10 +64,23 @@ pub struct Listening {
 impl Listening {
     /// Reads the counts kept at `path`; `None` starts from nothing.
     pub fn load(path: Option<PathBuf>) -> Self {
+        // A file that does not read (cut short, or from a newer Spindle) is
+        // set aside, not overwritten: the totals in it are years of plays.
         let saved = path
             .as_ref()
-            .and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .and_then(|path| Some((path, std::fs::read(path).ok()?)))
+            .and_then(|(path, bytes)| match serde_json::from_slice(&bytes) {
+                Ok(saved) => Some(saved),
+                Err(error) => {
+                    let aside = path.with_extension("unreadable.json");
+                    log::warn!(
+                        "the listening counts did not read ({error}); kept as {}",
+                        aside.display()
+                    );
+                    let _ = std::fs::rename(path, aside);
+                    None
+                }
+            })
             .unwrap_or_default();
         Self {
             saved,

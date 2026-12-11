@@ -12,10 +12,13 @@
 # says so, so releases keep working before the certificate exists.
 set -euo pipefail
 
-if [[ -z "${AZURE_CLIENT_ID:-}" ]]; then
-    echo "Windows signing is not set up; leaving $* unsigned"
-    exit 0
-fi
+for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET \
+    TRUSTED_SIGNING_ENDPOINT TRUSTED_SIGNING_ACCOUNT TRUSTED_SIGNING_PROFILE; do
+    if [[ -z "${!name:-}" ]]; then
+        echo "Windows signing is not set up ($name is missing); leaving $* unsigned"
+        exit 0
+    fi
+done
 
 jar="${RUNNER_TEMP:-/tmp}/jsign-7.1.jar"
 if [[ ! -f "$jar" ]]; then

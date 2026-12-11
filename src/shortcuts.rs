@@ -180,11 +180,20 @@ pub fn global(binding: &str) -> Option<String> {
             "Cmd" | "Ctrl" => "ctrl".to_string(),
             "Alt" => "alt".to_string(),
             "Shift" => "shift".to_string(),
+            // egui's names for the keys global-hotkey calls otherwise.
+            "Equals" => "Equal".to_string(),
+            "Backtick" => "Backquote".to_string(),
+            "OpenBracket" => "BracketLeft".to_string(),
+            "CloseBracket" => "BracketRight".to_string(),
             key => key.to_string(),
         });
     }
-    (parts.len() > 1 || parts.first().is_some_and(|key| key.starts_with('F')))
-        .then(|| parts.join("+"))
+    // A function key (F1 to F24, not the letter F) may stand alone.
+    let function_key = |key: &String| {
+        key.strip_prefix('F')
+            .is_some_and(|number| !number.is_empty() && number.parse::<u8>().is_ok())
+    };
+    (parts.len() > 1 || parts.first().is_some_and(function_key)).then(|| parts.join("+"))
 }
 
 /// Settings keep a binding only when it differs from the default.
@@ -243,6 +252,12 @@ mod tests {
         assert!(global("Cmd+Alt+Space").is_some());
         assert!(global("Space").is_none(), "a bare key would take it from every app");
         assert!(global("F9").is_some());
+        assert!(global("F").is_none(), "the letter F is not a function key");
+        assert_eq!(global("Cmd+Alt+Equals").as_deref(), Some(if cfg!(target_os = "macos") {
+            "super+alt+Equal"
+        } else {
+            "ctrl+alt+Equal"
+        }));
     }
 
     #[test]

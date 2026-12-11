@@ -33,7 +33,7 @@ pub enum Verdict {
 const NEAR_END_MS: u64 = 3_000;
 
 /// The minutes the menu offers.
-pub const CHOICES: [u64; 4] = [15, 30, 45, 60];
+pub const CHOICES: [u64; 6] = [5, 10, 15, 30, 45, 60];
 
 impl SleepTimer {
     pub fn in_minutes(minutes: u64) -> Self {

@@ -76,7 +76,7 @@ impl Failure {
         match self {
             Self::Unsupported => gettext(
                 locale,
-                "Spotify has not published Soloist for this platform. The built-in player remains available.",
+                "Spotify has not published Soloist for this platform, and Spindle plays only through Soloist. You can still control your phone and other devices from here.",
             ),
             Self::NotSignedIn => gettext(
                 locale,
@@ -105,7 +105,7 @@ impl Failure {
             ),
             Self::BadBuild => gettext(
                 locale,
-                "Spotify's current Soloist build keeps crashing on this computer. Use the built-in player until Spotify publishes a new one.",
+                "Spotify's current Soloist build keeps crashing on this computer. Spindle tries again when Spotify publishes a new one; until then you can play on your phone or another device from here.",
             ),
             Self::Other(error) => error.clone().into(),
         }
@@ -354,7 +354,8 @@ async fn run(args: Config, client: Client, mut stopped: watch::Receiver<bool>) -
         // Spindle: the name the listener gave this computer (Settings >
         // Device name, "Nick's PC"), else Soloist's own with the suffix
         // that tells two computers apart.
-        let chosen = audio_config.device_name.trim();
+        // A leading dash would read as one of Soloist's own options.
+        let chosen = audio_config.device_name.trim().trim_start_matches('-').trim();
         let name = if chosen.is_empty() || chosen == "Spindle" {
             format!("Spindle Soloist ({})", &suffix[..8])
         } else {

@@ -133,7 +133,10 @@ fn actions(app: &mut App, ui: &mut egui::Ui, id: &str, view: &ProfileView) {
         .clicked()
         {
             ui.ctx()
-                .copy_text(format!("https://open.spotify.com/user/{id}"));
+                .copy_text(format!(
+                    "https://open.spotify.com/user/{}",
+                    urlencoding::encode(id)
+                ));
             app.toast(gettext(locale, "Link copied"));
         }
     });

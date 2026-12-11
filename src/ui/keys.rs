@@ -51,27 +51,56 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     // new key no longer answers its old one.
     let overrides = app.settings.key_bindings.clone();
     let dialog_open = app.dialog.is_some();
-    ctx.input_mut(|input| {
-        for command in crate::shortcuts::APP {
-            let Some(binding) = overrides.get(command.id) else {
-                continue;
-            };
-            if let Some((modifiers, key)) = crate::shortcuts::parse(binding) {
-                // A plain key is typing while a text field has the focus.
+    if !overrides.is_empty() {
+        ctx.input_mut(|input| {
+            // The new keys first, each matched with exactly its modifiers
+            // (Cmd+B must not answer Cmd+Shift+B, which opens the album).
+            let mut used = Vec::new();
+            for command in crate::shortcuts::APP {
+                let Some((modifiers, key)) = overrides
+                    .get(command.id)
+                    .and_then(|binding| crate::shortcuts::parse(binding))
+                else {
+                    continue;
+                };
+                used.push((modifiers, key));
+                // While text is typed, a plain key is a letter and the keys
+                // that move the caret stay the field's.
                 let plain = !(modifiers.command || modifiers.ctrl || modifiers.alt);
-                if !(plain && (editing_text || dialog_open))
-                    && input.consume_key(modifiers, key)
-                {
+                let caret = matches!(
+                    key,
+                    Key::ArrowLeft
+                        | Key::ArrowRight
+                        | Key::ArrowUp
+                        | Key::ArrowDown
+                        | Key::Home
+                        | Key::End
+                        | Key::Backspace
+                        | Key::Delete
+                );
+                if (editing_text && (plain || caret)) || (dialog_open && plain) {
+                    continue;
+                }
+                if take_exact(input, modifiers, key) {
                     actions.push((command.action)());
                 }
             }
-            if !(editing_text && command.default.split('+').count() == 1)
-                && let Some((modifiers, key)) = crate::shortcuts::parse(command.default)
-            {
-                input.consume_key(modifiers, key);
+            // Then a changed command lets go of its old key, unless another
+            // command took that key, or text is being typed (the field's).
+            if !editing_text {
+                for command in crate::shortcuts::APP {
+                    if !overrides.contains_key(command.id) {
+                        continue;
+                    }
+                    if let Some(old) = crate::shortcuts::parse(command.default)
+                        && !used.contains(&old)
+                    {
+                        take_exact(input, old.0, old.1);
+                    }
+                }
             }
-        }
-    });
+        });
+    }
     ctx.input_mut(|input| {
         // With songs picked, Shift+Q is the song list's: it queues them.
         let queue_key_is_the_lists = songs_picked
@@ -242,6 +271,25 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     }
 }
 
+/// Spindle: takes a key press whose modifiers are exactly `wanted` (egui's
+/// `consume_key` lets extra Shift and Alt through). True when one was taken.
+fn take_exact(input: &mut egui::InputState, wanted: Modifiers, wanted_key: Key) -> bool {
+    let same = |held: &Modifiers| {
+        let command = if cfg!(target_os = "macos") {
+            (held.mac_cmd || held.command) == wanted.command && held.ctrl == wanted.ctrl
+        } else {
+            (held.ctrl || held.command) == (wanted.command || wanted.ctrl)
+        };
+        command && held.alt == wanted.alt && held.shift == wanted.shift
+    };
+    let before = input.events.len();
+    input.events.retain(|event| {
+        !matches!(event, egui::Event::Key { key, pressed: true, modifiers, .. }
+            if *key == wanted_key && same(modifiers))
+    });
+    input.events.len() != before
+}
+
 /// Spindle: the shortcuts editor waits for a key: the first one pressed
 /// (with any modifiers) becomes the command's, Escape gives up, Backspace
 /// or Delete leaves the command without a key. A key another command uses
@@ -273,6 +321,17 @@ fn capture(app: &mut App, ctx: &egui::Context, id: &'static str) {
         Key::Backspace | Key::Delete if modifiers.is_none() => String::new(),
         key => crate::shortcuts::record(modifiers, key),
     };
+    if game
+        && !binding.is_empty()
+        && crate::shortcuts::global(&binding).is_some()
+        && !crate::hotkeys::valid(&binding)
+    {
+        app.toast(gettext(
+            app.locale,
+            "That key can't be used in games. Try a letter, a number, an arrow or a function key.",
+        ));
+        return;
+    }
     if game && !binding.is_empty() && crate::shortcuts::global(&binding).is_none() {
         app.toast(gettext(
             app.locale,

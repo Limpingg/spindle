@@ -370,7 +370,7 @@ fn menus(app: &mut App, friend: &FriendActivity, parts: &RowParts) {
     let palette = app.palette;
     let locale = app.locale;
     let profile = crate::util::uri_id(&friend.user_uri)
-        .map(|id| format!("https://open.spotify.com/user/{id}"));
+        .map(|id| format!("https://open.spotify.com/user/{}", urlencoding::encode(id)));
     for response in &parts.person {
         fastframe_ui::Menu::new().show_context(response, |ui| {
             if let Some(id) = crate::util::uri_id(&friend.user_uri)

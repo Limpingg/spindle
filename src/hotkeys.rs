@@ -9,6 +9,19 @@ use crate::model::Action;
 pub const DESCRIPTION: &str =
     "Keys that play, skip and change the volume while a game has the focus. Choose them under Keyboard shortcuts.";
 
+/// Whether a game key binding is one the system can register.
+pub fn valid(binding: &str) -> bool {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        crate::shortcuts::global(binding)
+            .is_some_and(|text| text.parse::<global_hotkey::hotkey::HotKey>().is_ok())
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        crate::shortcuts::global(binding).is_some()
+    }
+}
+
 /// What wakes the app when a key is pressed: its event loop waker, which
 /// also ends the tray's long sleep (a repaint request alone does not).
 pub type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
@@ -143,8 +156,12 @@ fn register(wake: Option<Wake>, bindings: &[String]) -> Option<On> {
     let mut keys = Vec::new();
     for (command, binding) in crate::shortcuts::GAME.iter().zip(bindings) {
         let action = command.action;
+        if binding.is_empty() {
+            continue;
+        }
         let Some(key) = crate::shortcuts::global(binding).and_then(|text| text.parse::<HotKey>().ok())
         else {
+            log::warn!("game key {binding:?} for {} cannot be registered", command.id);
             continue;
         };
         // A key another app already holds stays with it; the rest work.

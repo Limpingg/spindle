@@ -984,7 +984,7 @@ fn shared_with(app: &mut App, ui: &mut egui::Ui, id: &str) {
     theme::text(ui, gettext(locale, "Shared with"), theme::bold(28.0), palette.text);
     ui.add_space(12.0);
     for (person, name, count) in rows {
-        let label = if person == me {
+        let label = if !me.is_empty() && person == me {
             // Translators: {name} is the listener's own name.
             gettext(locale, "{name} (you)").replace("{name}", &name)
         } else {
