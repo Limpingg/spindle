@@ -616,6 +616,11 @@ fn page_backdrop(app: &mut App, ui: &egui::Ui, rect: Rect) -> bool {
         Backdrop::Off => return false,
         Backdrop::Playing => app.now_playing().and_then(|now| now.art_url),
         Backdrop::Kept => app.settings.backdrop_url.clone(),
+        Backdrop::Mine => app
+            .settings
+            .backdrop_file
+            .as_ref()
+            .map(|path| format!("{}{}", crate::images::OWN_PICTURE, path.display())),
     };
     let Some((texture, size)) = app
         .page_backdrop

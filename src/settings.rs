@@ -89,6 +89,8 @@ pub enum Backdrop {
     Playing,
     /// The cover kept in `backdrop_url`.
     Kept,
+    /// A picture of the listener's own, the file in `backdrop_file`.
+    Mine,
 }
 
 /// What moves behind the player bar's controls.
@@ -318,6 +320,9 @@ pub struct Settings {
     pub backdrop: Backdrop,
     /// Spindle: the address of the cover `Backdrop::Kept` shows.
     pub backdrop_url: Option<String>,
+    /// Spindle: the picture file `Backdrop::Mine` shows. It stays where it
+    /// is on the listener's computer; the app never ships a picture.
+    pub backdrop_file: Option<std::path::PathBuf>,
     /// Spindle: Figtree with heavier weights in place of Inter
     /// (`theme::set_bolder`).
     pub bolder_text: bool,
@@ -584,6 +589,7 @@ impl Default for Settings {
             accent: None,
             backdrop: Backdrop::Off,
             backdrop_url: None,
+            backdrop_file: None,
             // Off in tests, whose layouts were measured in Inter.
             bolder_text: !cfg!(test),
             discord_presence: true,

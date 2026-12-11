@@ -938,6 +938,10 @@ pub struct LyricsBackdrop {
 /// How long a backdrop whose artwork failed to download waits to ask again.
 const BACKDROP_RETRY: Duration = Duration::from_secs(3);
 
+/// Spindle: what a backdrop's address starts with when it is a picture
+/// file on this computer; the path follows.
+pub const OWN_PICTURE: &str = "spindle-file:";
+
 impl LyricsBackdrop {
     /// Spindle: the picture behind the page: large and only softened.
     pub fn page() -> Self {
@@ -972,7 +976,7 @@ impl LyricsBackdrop {
         }
         let uri = uri?;
         let due = self.retry_at.is_none_or(|at| Instant::now() >= at);
-        if !self.requested && due && is_art(uri) {
+        if !self.requested && due && (is_art(uri) || uri.starts_with(OWN_PICTURE)) {
             self.requested = true;
             self.retry_at = None;
             let (tx, rx) = std::sync::mpsc::channel();
@@ -982,7 +986,21 @@ impl LyricsBackdrop {
             let url = uri.to_string();
             let (side, blur) = self.look.unwrap_or((256, LYRICS_BLUR));
             loader.inner.runtime.spawn(async move {
-                let result = match inner.fetch(&url).await {
+                // Spindle: a picture of the listener's own is read from
+                // its file, never through the artwork cache.
+                let bytes = match url.strip_prefix(OWN_PICTURE) {
+                    Some(path) => {
+                        let path = std::path::PathBuf::from(path);
+                        inner
+                            .runtime
+                            .spawn_blocking(move || std::fs::read(path).map(Arc::<[u8]>::from))
+                            .await
+                            .map_err(|error| error.to_string())
+                            .and_then(|read| read.map_err(|error| error.to_string()))
+                    }
+                    None => inner.fetch(&url).await,
+                };
+                let result = match bytes {
                     Ok(bytes) => inner
                         .runtime
                         .spawn_blocking(move || backdrop_image(&bytes, side, blur))

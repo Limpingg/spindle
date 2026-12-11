@@ -811,6 +811,11 @@ pub enum Command {
         selected:
             std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>,
     },
+    /// Spindle: the picture behind the page, chosen from this computer.
+    ChooseBackdrop {
+        selected:
+            std::pin::Pin<Box<dyn std::future::Future<Output = Option<rfd::FileHandle>> + Send>>,
+    },
     /// Find the songs in the local files folder, off the UI thread, as the
     /// player does when it starts.
     ScanLocalFiles(std::path::PathBuf),
@@ -1118,6 +1123,9 @@ pub enum Event {
         request: u64,
         result: Result<Option<crate::playlist_cover::Cover>, String>,
     },
+    /// Spindle: the picture file chosen for the page's background, or none
+    /// when the dialog was closed.
+    BackdropChosen(Option<std::path::PathBuf>),
     Auth(AuthStatus),
     Playback(LocalPlayback),
     /// Receivers seen on the local network that Spotify has not listed.
@@ -1530,6 +1538,21 @@ impl Backend {
         self.send(Command::ChoosePlaylistCover {
             id,
             request,
+            selected: Box::pin(selected),
+        });
+    }
+
+    /// Spindle: the picture behind the page. The dialog is made on the UI
+    /// thread, like the cover's.
+    pub fn choose_backdrop(&self) {
+        if self.offline {
+            return;
+        }
+        let selected = rfd::AsyncFileDialog::new()
+            .set_title("Choose a background picture")
+            .add_filter("Picture", &["jpg", "jpeg", "png", "webp", "gif"])
+            .pick_file();
+        self.send(Command::ChooseBackdrop {
             selected: Box::pin(selected),
         });
     }
@@ -2562,6 +2585,15 @@ impl Worker {
                             request,
                             result,
                         });
+                        waker.wake();
+                    });
+                }
+                Command::ChooseBackdrop { selected } => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let chosen = selected.await.map(|file| file.path().to_path_buf());
+                        let _ = events.send(Event::BackdropChosen(chosen));
                         waker.wake();
                     });
                 }

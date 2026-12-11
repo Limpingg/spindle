@@ -1662,13 +1662,24 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 gettext(locale, "Background picture"),
                 gettext(
                     locale,
-                    "A cover behind the page: the song playing, or one you keep. Play a song from the album you want, then choose Keep this cover.",
+                    "A picture behind the page: the cover of the song playing, a cover you keep, or a picture of your own from this computer.",
                 ),
             );
             filtered_row(ui, &palette, &needle, &appearance, &backdrop_row, |ui| {
                 use crate::settings::Backdrop;
                 ui.spacing_mut().item_spacing.x = 6.0;
                 // Right to left, so the row reads Off first on screen.
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    None,
+                    &gettext(locale, "Choose a picture"),
+                    app.settings.backdrop == Backdrop::Mine,
+                )
+                .clicked()
+                {
+                    app.actions.push(Action::ChooseBackdrop);
+                }
                 let playing_art = app.now_playing().and_then(|now| now.art_url);
                 let kept_here = app.settings.backdrop == Backdrop::Kept
                     && app.settings.backdrop_url.is_some()

@@ -649,6 +649,15 @@ menu. On his own playlists the page's cover now shows Spotify's pencil and
 title (`collection::HeroEdit`, `Hero::edit`); other people's playlists keep
 Enlarge cover. Not seen on a real account.
 
+Same release: Background picture gets "Choose a picture"
+(`Backdrop::Mine`, `settings.backdrop_file`, `Action::ChooseBackdrop`,
+`Backend::choose_backdrop` with rfd like the cover's, addresses that start
+`images::OWN_PICTURE`). The file stays on the listener's computer. Nick
+sent a picture of Homer Simpson and asked for a theme with it inside the
+app, calling it fair use: the Homer palette (plum, yellow, cream) ships,
+the picture does not (a studio's character in a public repository), and
+he picks the file himself with the new button.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

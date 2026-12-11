@@ -3257,6 +3257,14 @@ impl App {
                 } => {
                     self.cover_chosen(&id, request, result);
                 }
+                Event::BackdropChosen(chosen) => {
+                    // Spindle: a closed dialog changes nothing.
+                    if let Some(path) = chosen {
+                        self.settings.backdrop = crate::settings::Backdrop::Mine;
+                        self.settings.backdrop_file = Some(path);
+                        self.actions.push(Action::SettingsChanged);
+                    }
+                }
                 Event::Soloist(update) => self.on_soloist(update),
                 Event::Auth(status) => self.handle_auth(status),
                 Event::Playback(status) => self.handle_playback(status),
@@ -14677,6 +14685,7 @@ impl App {
                     snapshot_id,
                 });
             }
+            Action::ChooseBackdrop => self.backend.choose_backdrop(),
             Action::ChoosePlaylistCover(id) => {
                 if self.cover_uploads.contains_key(&id) {
                     return;

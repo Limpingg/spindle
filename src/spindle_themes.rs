@@ -61,6 +61,8 @@ pub const FILES: &[(&str, &str)] = &[
         "Charm.json",
         include_str!("../assets/themes/Charm.json"),
     ),
+    // Plum, yellow and cream, from a picture Nick sent.
+    ("Homer.json", include_str!("../assets/themes/Homer.json")),
 ];
 
 /// Earlier colours of a theme: a file still holding them was never touched

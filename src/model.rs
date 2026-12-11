@@ -1335,6 +1335,8 @@ pub enum Action {
     /// Spindle: ends the Jam this device hosts.
     EndJam,
     ChoosePlaylistCover(String),
+    /// Spindle: pick a picture file for the page's background.
+    ChooseBackdrop,
     UploadPlaylistCover(String),
     UpdatePlaylist {
         id: String,
