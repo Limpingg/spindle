@@ -1123,9 +1123,9 @@ pub enum Event {
         request: u64,
         result: Result<Option<crate::playlist_cover::Cover>, String>,
     },
-    /// Spindle: the picture file chosen for the page's background, or none
-    /// when the dialog was closed.
-    BackdropChosen(Option<std::path::PathBuf>),
+    /// Spindle: the picture file chosen for the page's background, with a
+    /// palette file made from its colours; none when the dialog was closed.
+    BackdropChosen(Option<(std::path::PathBuf, Option<String>)>),
     Auth(AuthStatus),
     Playback(LocalPlayback),
     /// Receivers seen on the local network that Spotify has not listed.
@@ -2592,7 +2592,20 @@ impl Worker {
                     let events = self.events.clone();
                     let waker = self.waker.clone();
                     tokio::spawn(async move {
-                        let chosen = selected.await.map(|file| file.path().to_path_buf());
+                        let chosen = match selected.await {
+                            None => None,
+                            Some(file) => {
+                                let path = file.path().to_path_buf();
+                                let read = path.clone();
+                                let theme = tokio::task::spawn_blocking(move || {
+                                    crate::spindle_themes::from_picture(&std::fs::read(read).ok()?)
+                                })
+                                .await
+                                .ok()
+                                .flatten();
+                                Some((path, theme))
+                            }
+                        };
                         let _ = events.send(Event::BackdropChosen(chosen));
                         waker.wake();
                     });

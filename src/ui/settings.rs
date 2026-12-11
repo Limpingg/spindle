@@ -1662,7 +1662,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 gettext(locale, "Background picture"),
                 gettext(
                     locale,
-                    "A picture behind the page: the cover of the song playing, a cover you keep, or a picture of your own from this computer.",
+                    "A picture behind the page: the cover of the song playing, a cover you keep, or a picture of your own from this computer, whose colours become the theme (My Picture).",
                 ),
             );
             filtered_row(ui, &palette, &needle, &appearance, &backdrop_row, |ui| {

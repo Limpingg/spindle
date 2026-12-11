@@ -656,7 +656,10 @@ Same release: Background picture gets "Choose a picture"
 sent a picture of Homer Simpson and asked for a theme with it inside the
 app, calling it fair use: the Homer palette (plum, yellow, cream) ships,
 the picture does not (a studio's character in a public repository), and
-he picks the file himself with the new button.
+he picks the file himself with the new button. Choosing a picture also
+makes its theme (`spindle_themes::from_picture`: panes in the picture's
+widest hue, dark and muted, accent its most vivid other hue), written to
+the themes folder as My Picture.json and selected.
 
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 

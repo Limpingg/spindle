@@ -3259,9 +3259,29 @@ impl App {
                 }
                 Event::BackdropChosen(chosen) => {
                     // Spindle: a closed dialog changes nothing.
-                    if let Some(path) = chosen {
+                    if let Some((path, theme)) = chosen {
                         self.settings.backdrop = crate::settings::Backdrop::Mine;
                         self.settings.backdrop_file = Some(path);
+                        // The colours follow the picture: its palette goes
+                        // into the themes folder, where the picker lists it
+                        // as My Picture, and becomes the theme.
+                        if let Some(text) = theme
+                            && let Ok(palette) = fastframe_theme::parse_palette(&text)
+                        {
+                            let filename = crate::spindle_themes::PICTURE_THEME;
+                            let folder = self.dirs.config.join("themes");
+                            if let Err(error) = std::fs::create_dir_all(&folder)
+                                .and_then(|()| std::fs::write(folder.join(filename), &text))
+                            {
+                                log::warn!("could not write the picture's theme: {error}");
+                            }
+                            self.settings.custom_theme = Some(filename.to_owned());
+                            self.settings.custom_theme_cache = Some(theme::CustomTheme {
+                                filename: filename.to_owned(),
+                                palette,
+                            });
+                            self.actions.push(Action::ReloadThemes);
+                        }
                         self.actions.push(Action::SettingsChanged);
                     }
                 }
