@@ -24,13 +24,27 @@ pub const FILES: &[(&str, &str)] = &[
     ("Mono.json", include_str!("../assets/themes/Mono.json")),
     ("Daylight.json", include_str!("../assets/themes/Daylight.json")),
     ("Sakura.json", include_str!("../assets/themes/Sakura.json")),
+    // Named for the records whose covers they borrow their colours from.
+    ("Nitrous.json", include_str!("../assets/themes/Nitrous.json")),
+    ("Igor.json", include_str!("../assets/themes/Igor.json")),
+    ("Call Me If You Get Lost.json", include_str!("../assets/themes/Call Me If You Get Lost.json")),
+    ("Flower Boy.json", include_str!("../assets/themes/Flower Boy.json")),
+    (
+        "Pompeii Utility.json",
+        include_str!("../assets/themes/Pompeii Utility.json"),
+    ),
 ];
 
 /// The theme called `name` ("Midnight"), read into Spindle's palette.
 pub fn find(name: &str) -> Option<crate::theme::CustomTheme> {
     let (filename, text) = FILES
         .iter()
-        .find(|(filename, _)| fastframe_theme::display_name(filename).eq_ignore_ascii_case(name))?;
+        .find(|(filename, _)| {
+            // "flower-boy" in a demo flag is "Flower Boy" here.
+            fastframe_theme::display_name(filename)
+                .replace(' ', "-")
+                .eq_ignore_ascii_case(&name.replace(' ', "-"))
+        })?;
     Some(crate::theme::CustomTheme {
         filename: (*filename).to_owned(),
         palette: fastframe_theme::parse_palette(text).ok()?,

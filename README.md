@@ -23,8 +23,8 @@ audio device.
 - Synced lyrics, the queue, a sleep timer, and what your friends are
   listening to
 - Equalizer
-- Themes: ten of Spindle's own (Blackout, Midnight, Neon, Sunset and
-  more), your own accent colour, or a palette file you write
+- Themes: fifteen of Spindle's own (Blackout, Midnight, Neon, Igor,
+  Flower Boy and more), your own accent colour, or a palette file you write
 - Updates itself when a new version comes out
 
 Spindle is not affiliated with Spotify.

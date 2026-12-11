@@ -571,7 +571,17 @@ better themes.
   the picker lists them beside the eight shared ones. A test holds each to
   7:1 text and 4.5:1 secondary and dim. `--demo-show theme-midnight`
   shows one. A light theme with its own accent colours the play button.
-- Sign-in with fewer steps (asked 2026-12-11, not built): Spotify allows
+  Four more take their colours from records Nick named (palettes only,
+  never the artwork): Nitrous (white and blue, guessed from a thumbnail),
+  Igor (pink), Call Me If You Get Lost (cream and green), Flower Boy
+  (sunset orange and sunflower yellow), Pompeii Utility (ash, terracotta
+  and ember, made from the title: the cover was never seen here). Nick
+  asked for the record's own pictures in that theme; they are not shipped
+  (the artwork is the label's and the repository is public). A theme
+  backdrop drawn from the cover Spotify serves at run time, or from a
+  picture of his own in the themes folder, is the open idea.
+- Sign-in with fewer steps (asked 2026-12-11, then dropped by Nick the
+  same night; nothing built): Spotify allows
   a Development Mode Client ID five users and a developer one ID, so a
   Client ID of Nick's built in would cover him and four friends he adds
   in the dashboard; the Soloist key is per account and stays while Soloist
