@@ -55,6 +55,13 @@ conflict only where Spindle's own changes meet Spotifast's.
   shallow clone gives "unrelated histories"; clone with full history).
   The workflow's gh calls name --repo: the script adds Spotifast as the
   `upstream` remote, which gh otherwise picks.
+- A merge with conflicts is picked up by a daily scheduled Claude task,
+  "Spindle: merge new Spotifast releases" (6:47 in the morning, New York
+  time, made 2026-12-11 at Nick's request): it looks for the open issue,
+  and only then clones, runs the script, resolves, tests, pushes and
+  releases, or comments on the issue with what blocked it. Its first real
+  run has not happened yet. Issue 1 (October, stale) was closed the same
+  day so the next conflict opens a new one.
 - Never change the rename rules casually: a changed rule makes the next
   renamed base differ from the one main was built on. If a rule must
   change, apply it to main in the same commit.
@@ -533,8 +540,8 @@ CheckJam, End) all worked. Background computer use (computer_app_click)
 does nothing in Spindle: egui answers the press with a selection only, so
 ask Nick for full control and click by coordinate. The Listening stats
 dialog's switch has no label beside it.
-The daily Spotifast check runs (last 2026-12-10, "v0.18.0 is already in
-main"); issue 1 "Spotifast merge needs a hand" is stale and still open.
+The daily Spotifast check runs (last 2026-12-11, by hand as a test:
+"v0.18.0 is already in main").
 
 ## Discord Rich Presence (1.0.5, 2026-12-10)
 
