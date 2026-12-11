@@ -461,6 +461,101 @@ impl<S: Sealer> ProtectedStore for SealedFiles<S> {
     }
 }
 
+/// Spindle: grants in files only this user may read, one per key. The Mac's
+/// store since 1.0.11.
+///
+/// The Keychain ties an item to the exact build that saved it unless the
+/// app is signed through Apple's developer program, so every update asked
+/// for the Mac's password before handing the grants over (a certificate of
+/// Spindle's own did not help: without a team ID the tie is to the build's
+/// hash). Nick chose files over that prompt (2026-12-11), knowing any
+/// program running as him can read them. They hold Spotify grants, never
+/// the account's password.
+#[cfg(any(target_os = "macos", test))]
+struct PrivateFiles {
+    dir: PathBuf,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl PrivateFiles {
+    const MAGIC: &'static [u8] = b"spindle-grant-1\n";
+
+    fn path(&self, key: &str) -> PathBuf {
+        self.dir.join(format!("{}.grant", key.replace(':', ".")))
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl ProtectedStore for PrivateFiles {
+    fn read(&mut self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        let bytes = match std::fs::read(self.path(key)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(Error::Filesystem),
+        };
+        bytes
+            .strip_prefix(Self::MAGIC)
+            .map(|secret| Some(secret.to_vec()))
+            .ok_or(Error::Invalid)
+    }
+
+    fn write(&mut self, key: &str, secret: &[u8]) -> Result<(), Error> {
+        std::fs::create_dir_all(&self.dir).map_err(|_| Error::Filesystem)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            // The folder too: nobody else lists what is in it.
+            let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let mut bytes = Self::MAGIC.to_vec();
+        bytes.extend_from_slice(secret);
+        fastframe_file::write_private(&self.path(key), bytes).map_err(|_| Error::Filesystem)
+    }
+
+    fn delete(&mut self, key: &str) -> Result<(), Error> {
+        remove_file(&self.path(key))
+    }
+}
+
+/// Spindle: the files serve, and the Keychain is only where grants saved
+/// by an older version are found. A grant read from it moves into a file,
+/// so that read (one last password prompt) is the last. Nothing new is
+/// written to the Keychain; signing out deletes from both.
+#[cfg(any(target_os = "macos", test))]
+struct FilesOverKeychain<F, K> {
+    files: F,
+    keychain: K,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl<F: ProtectedStore, K: ProtectedStore> ProtectedStore for FilesOverKeychain<F, K> {
+    fn read(&mut self, key: &str) -> Result<Option<Vec<u8>>, Error> {
+        match self.files.read(key) {
+            Ok(Some(secret)) => return Ok(Some(secret)),
+            Ok(None) => {}
+            Err(error) => log::warn!("could not read the saved grant's file: {error:?}"),
+        }
+        let found = self.keychain.read(key)?;
+        if let Some(secret) = &found {
+            match self.files.write(key, secret) {
+                Ok(()) => log::info!("moved a saved grant from the Keychain into a file"),
+                Err(error) => log::warn!("could not move a grant into a file: {error:?}"),
+            }
+        }
+        Ok(found)
+    }
+
+    fn write(&mut self, key: &str, secret: &[u8]) -> Result<(), Error> {
+        self.files.write(key, secret)
+    }
+
+    fn delete(&mut self, key: &str) -> Result<(), Error> {
+        let files = self.files.delete(key);
+        let keychain = self.keychain.delete(key);
+        files.and(keychain)
+    }
+}
+
 /// DPAPI with the user's own key: the copy opens only for this Windows user.
 #[cfg(windows)]
 struct Dpapi;
@@ -802,7 +897,15 @@ impl Store {
         } else {
             Box::new(NativeStore::default())
         };
-        #[cfg(not(any(windows, target_os = "linux")))]
+        // Spindle: files on the Mac, so an update never asks for its password.
+        #[cfg(target_os = "macos")]
+        let backend = Box::new(FilesOverKeychain {
+            files: PrivateFiles {
+                dir: dirs.state.join("credential-storage"),
+            },
+            keychain: NativeStore::default(),
+        });
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         let backend = Box::new(NativeStore::default());
         Self::with_backend(dirs, backend)
     }
@@ -1832,6 +1935,61 @@ mod tests {
     }
     fn with_sealed_copy(f: &Fixture) -> Store {
         Store::with_backend(f.dirs.clone(), sealed_backend(f))
+    }
+
+    /// Spindle: the Mac's arrangement, with the fake as the Keychain.
+    fn mac_backend(f: &Fixture) -> FilesOverKeychain<PrivateFiles, Backend> {
+        FilesOverKeychain {
+            files: PrivateFiles {
+                dir: f.dirs.state.join("credential-storage"),
+            },
+            keychain: Backend(f.fake.clone()),
+        }
+    }
+
+    #[test]
+    fn a_keychain_grant_moves_into_a_file_and_the_keychain_is_not_asked_again() {
+        let f = Fixture::new();
+        let key = f.store.lease(Slot::Playback).key();
+        f.fake
+            .lock()
+            .unwrap()
+            .values
+            .insert(key.clone(), b"an-old-grant".to_vec());
+        let mut store = mac_backend(&f);
+        assert_eq!(store.read(&key).unwrap().as_deref(), Some(b"an-old-grant".as_slice()));
+        // From here the Keychain could refuse every read: the file answers.
+        f.fake.lock().unwrap().read_error = Some(Error::Locked);
+        assert_eq!(store.read(&key).unwrap().as_deref(), Some(b"an-old-grant".as_slice()));
+        let path = store.files.path(&key);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "only this user reads the file");
+        }
+        assert!(!path.file_name().unwrap().to_string_lossy().contains(':'));
+    }
+
+    #[test]
+    fn a_new_grant_goes_to_a_file_only_and_signing_out_clears_both() {
+        let f = Fixture::new();
+        let key = f.store.lease(Slot::Personal).key();
+        let mut store = mac_backend(&f);
+        assert_eq!(store.read(&key), Ok(None));
+        store.write(&key, b"a-new-grant").unwrap();
+        assert!(
+            !f.fake.lock().unwrap().values.contains_key(&key),
+            "nothing new is written to the Keychain"
+        );
+        assert_eq!(store.read(&key).unwrap().as_deref(), Some(b"a-new-grant".as_slice()));
+        f.fake
+            .lock()
+            .unwrap()
+            .values
+            .insert(key.clone(), b"left-behind".to_vec());
+        store.delete(&key).unwrap();
+        assert_eq!(store.read(&key), Ok(None), "neither place brings it back");
     }
 
     #[test]

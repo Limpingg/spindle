@@ -6349,7 +6349,7 @@ dependencies = [
 
 [[package]]
 name = "spindle"
-version = "1.0.10"
+version = "1.0.11"
 dependencies = [
  "aes 0.8.4",
  "anyhow",

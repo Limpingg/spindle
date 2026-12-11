@@ -640,6 +640,24 @@ better themes.
   commit the certificate's key: any app signed with it would read
   Spindle's saved sign-ins.
 
+## Mac sign-ins in files (1.0.11, 2026-12-11)
+
+The certificate did not stop the prompt: Nick still got "Spindle wants to
+access key com.nickaustin.spindle, enter the login keychain password"
+after it. A prompt that asks for the password is the Keychain's partition
+check, which for an app with no Apple team ID is tied to the build's hash,
+whatever certificate signed it. Only Apple's developer program (99 dollars
+a year) fixes that inside the Keychain. Nick chose files instead.
+credentials.rs on macOS is now `FilesOverKeychain`: grants live in
+`PrivateFiles` (state folder, credential-storage/<key>.grant, mode 600,
+folder 700, plain bytes after a magic line); the Keychain is read only
+when a file is missing, and what it returns moves into a file. Nothing new
+is written to the Keychain; sign-out deletes from both. So the update to
+1.0.11 asks one last time per saved grant, and later ones never. Any
+program running as the user can read the files (Spotify grants, never the
+password); he was told. The certificate signing stays in the workflow,
+harmless. Windows and Linux are unchanged. Not seen on the Mac yet.
+
 ## Edit details from the page (1.0.10, 2026-12-11)
 
 Nick did not know Spindle could change a playlist's cover and description:
