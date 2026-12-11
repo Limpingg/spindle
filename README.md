@@ -18,6 +18,7 @@ audio device.
 - Game keys: Ctrl+Alt+Space plays or pauses, Ctrl+Alt+arrows skip and
   change the volume while a game has the focus (Control+Option+P on a
   Mac)
+- Discord: your song and artist show on your Discord profile
 - Start a Jam and share it with a link or a QR code
 - Synced lyrics, the queue, a sleep timer, and what your friends are
   listening to

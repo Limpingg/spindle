@@ -1006,6 +1006,8 @@ pub struct App {
     game_covered: bool,
     /// Spindle: Ctrl+Alt keys that work while a game has the focus.
     hotkeys: crate::hotkeys::Hotkeys,
+    /// Spindle: the Discord card, made the first time there is a song to show.
+    discord: Option<crate::discord::Presence>,
     /// Spindle: when the music pauses by itself, if set.
     pub sleep: Option<crate::sleep::SleepTimer>,
     /// Spindle: whether Soloist played on the last pass, to notice a fall
@@ -1728,6 +1730,7 @@ impl App {
                 let wake = waker.clone();
                 crate::hotkeys::Hotkeys::new(std::sync::Arc::new(move || wake.wake()))
             },
+            discord: None,
             sleep: None,
             was_on_soloist: false,
             capturing_key: None,
@@ -6351,7 +6354,47 @@ impl App {
         self.note_soloist_fallback();
         self.save_memory(ctx);
         self.count_listening(false);
+        self.sync_discord();
         self.check_jam();
+    }
+
+    /// Spindle: keeps the Discord card on the song playing. Paused, signed
+    /// out of a song, an episode or the switch off all clear it.
+    fn sync_discord(&mut self) {
+        let app_id = crate::discord::app_id(&self.settings.discord_app_id);
+        let on = self.settings.discord_presence && !self.offline && !app_id.is_empty();
+        if !on && self.discord.is_none() {
+            return;
+        }
+        let activity = on
+            .then(|| self.now_playing())
+            .flatten()
+            .filter(|now| now.playing && !now.is_episode && now.duration_ms > 0)
+            .map(|now| {
+                let wall = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_millis() as u64);
+                let started_ms = wall.saturating_sub(u64::from(now.position_ms));
+                crate::discord::Activity {
+                    artist: now
+                        .artists
+                        .iter()
+                        .map(|artist| artist.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    title: now.title,
+                    album: now.album_name,
+                    art_url: now.art_url.filter(|url| url.starts_with("https://")),
+                    started_ms,
+                    ends_ms: started_ms + u64::from(now.duration_ms),
+                }
+            });
+        if activity.is_none() && self.discord.is_none() {
+            return;
+        }
+        self.discord
+            .get_or_insert_with(crate::discord::Presence::new)
+            .set(if on { app_id } else { "" }, activity);
     }
 
     /// Spindle: while a Jam runs and the Queue panel shows it, who is in it

@@ -532,6 +532,24 @@ allow full control before trying again.
 The daily Spotifast check runs (last 2026-12-10, "v0.18.0 is already in
 main"); issue 1 "Spotifast merge needs a hand" is stale and still open.
 
+## Discord Rich Presence (1.0.5, 2026-12-10)
+
+src/discord.rs: one thread speaks Discord's local pipe (discord-ipc-0 to
+9; a named pipe on Windows, a socket in TMPDIR or XDG_RUNTIME_DIR
+elsewhere): handshake, then SET_ACTIVITY type 2 (Listening) with title,
+artist, the cover's https URL and start and end times, so Discord draws
+the progress bar. `App::sync_discord` runs each pass and `Presence::set`
+sends only a new song, a seek (start moved over 4 s, once per 5 s) or a
+clear (paused, episode, switch off). Looks for Discord every 30 s while
+there is a song and no pipe. Never in demo (`offline`).
+Settings > Gaming and extras: "Show my song on Discord"
+(`discord_presence`, on by default, Playback rows index 22) and, while
+`discord::DEFAULT_APP_ID` is empty, a Discord application ID field
+(`discord_app_id`, index 23). The card needs a Discord application named
+Spindle (its name is what follows "Listening to"); only Nick's Discord
+account makes one. Once he sends the ID, set DEFAULT_APP_ID and the field
+goes away for everyone. Never tried against a real Discord.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

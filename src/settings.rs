@@ -301,6 +301,12 @@ pub struct Settings {
     /// Spindle: the listener's own accent colour (red, green, blue) in
     /// place of the theme's; `None` keeps the theme's.
     pub accent: Option<[u8; 3]>,
+    /// Spindle: the song playing shows on the listener's Discord card
+    /// (src/discord.rs).
+    pub discord_presence: bool,
+    /// Spindle: a Discord application ID of the listener's own, in place of
+    /// `discord::DEFAULT_APP_ID`. Empty uses the default.
+    pub discord_app_id: String,
     pub gapless: bool,
     /// The output local playback uses: the id of a device
     /// `fastframe_audio::output_devices` lists, or `None` for the system
@@ -556,6 +562,8 @@ impl Default for Settings {
             listening_in_sidebar: false,
             key_bindings: std::collections::BTreeMap::new(),
             accent: None,
+            discord_presence: true,
+            discord_app_id: String::new(),
             gapless: true,
             audio_device: None,
             local_files_folder: None,

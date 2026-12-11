@@ -900,6 +900,23 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 "Change the keys for playback, panels and pages, and the keys that work in games.",
             ),
         ),
+        // Spindle: index 22.
+        RowText::new(
+            gettext(locale, "Show my song on Discord"),
+            gettext(
+                locale,
+                "Friends on Discord see the song and artist on your profile while Discord's desktop app is open.",
+            ),
+        ),
+        // Spindle: index 23.
+        RowText::new(
+            gettext(locale, "Discord application ID"),
+            gettext(
+                locale,
+                "From discord.com/developers: New Application, name it Spindle, copy the Application ID.",
+            ),
+        )
+        .when(app.settings.discord_presence && crate::discord::DEFAULT_APP_ID.is_empty()),
     ];
     for index in [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 12] {
         playback_rows[index].available &= built_in;
@@ -1281,6 +1298,33 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 if widgets::switch(ui, &palette, &label, &mut app.settings.global_hotkeys)
                     .changed()
                 {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &extras, &playback_rows[22], |ui| {
+                let label = gettext(locale, "Show my song on Discord");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.discord_presence)
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &extras, &playback_rows[23], |ui| {
+                let response = field_frame(&palette)
+                    .show(ui, |ui| {
+                        ui.set_max_height(30.0);
+                        widgets::text_edit(
+                            ui,
+                            locale,
+                            egui::TextEdit::singleline(&mut app.settings.discord_app_id)
+                                .font(theme::regular(14.0))
+                                .frame(egui::Frame::NONE)
+                                .char_limit(20)
+                                .desired_width(200.0),
+                        )
+                    })
+                    .inner;
+                if response.changed() {
                     changed = true;
                 }
             });
