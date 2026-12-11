@@ -623,11 +623,15 @@ better themes.
   the saved grants to the signer. The Release workflow now imports a
   self-signed code signing certificate from the SPINDLE_MAC_CERT_P12 and
   SPINDLE_MAC_CERT_PASSWORD secrets when they exist and bundle.sh signs
-  with it (`SPINDLE_SIGN_HASH`), falling back to ad hoc. The secrets do
-  not exist yet (asked Nick 2026-12-11); once they do, the first update
-  asks one last time (Always Allow) and later ones should not. Never
+  with it (`SPINDLE_SIGN_HASH`), falling back to ad hoc. Nick made the
+  certificate on his Mac and added both secrets on 2026-12-11 (GitHub's
+  secrets API is closed from here, and a key is never typed into a form
+  for him). 1.0.9 is the first release signed with it: its log says "1
+  identity imported" and "signed with Spindle's own certificate" (SHA-1
+  6011ED59...7724, good to 2036). The update to 1.0.9 asks one last time
+  (Always Allow); whether 1.0.10 then stays quiet is not yet seen. Never
   commit the certificate's key: any app signed with it would read
-  Spindle's saved sign-ins. Never tried.
+  Spindle's saved sign-ins.
 
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
