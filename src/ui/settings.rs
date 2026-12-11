@@ -1657,6 +1657,54 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 },
             );
+            // Spindle: a cover behind the page.
+            let backdrop_row = RowText::new(
+                gettext(locale, "Background picture"),
+                gettext(
+                    locale,
+                    "A cover behind the page: the song playing, or one you keep. Play a song from the album you want, then choose Keep this cover.",
+                ),
+            );
+            filtered_row(ui, &palette, &needle, &appearance, &backdrop_row, |ui| {
+                use crate::settings::Backdrop;
+                ui.spacing_mut().item_spacing.x = 6.0;
+                // Right to left, so the row reads Off first on screen.
+                let playing_art = app.now_playing().and_then(|now| now.art_url);
+                let kept_here = app.settings.backdrop == Backdrop::Kept
+                    && app.settings.backdrop_url.is_some()
+                    && app.settings.backdrop_url == playing_art;
+                if theme::soft_button(
+                    ui,
+                    &palette,
+                    None,
+                    &gettext(locale, "Keep this cover"),
+                    kept_here,
+                )
+                .clicked()
+                    && let Some(url) = playing_art
+                {
+                    app.settings.backdrop = Backdrop::Kept;
+                    app.settings.backdrop_url = Some(url);
+                    changed = true;
+                }
+                for (choice, label) in [
+                    (Backdrop::Playing, gettext(locale, "Song playing")),
+                    (Backdrop::Off, gettext(locale, "Off")),
+                ] {
+                    if theme::soft_button(
+                        ui,
+                        &palette,
+                        None,
+                        &label,
+                        app.settings.backdrop == choice,
+                    )
+                    .clicked()
+                    {
+                        app.settings.backdrop = choice;
+                        changed = true;
+                    }
+                }
+            });
             // Spindle: the rounder, heavier face.
             let bolder_row = RowText::new(
                 gettext(locale, "Bolder text"),

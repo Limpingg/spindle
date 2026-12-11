@@ -948,7 +948,7 @@ fn backdrop_layers(art: Option<bool>) -> (Option<[u8; 2]>, Option<[u8; 2]>) {
 }
 
 /// `texture` over `rect`, cut to `uv` and tinted from `top` down to `bottom`.
-fn shaded_image(
+pub(super) fn shaded_image(
     texture: egui::TextureId,
     rect: Rect,
     uv: Rect,
@@ -968,7 +968,7 @@ fn shaded_image(
     egui::Shape::mesh(mesh)
 }
 
-fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
+pub(super) fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
     let ratio = (view.x / view.y.max(1.0)) / (image.x / image.y.max(1.0));
     let size = if ratio > 1.0 {
         vec2(1.0, 1.0 / ratio)

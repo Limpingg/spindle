@@ -1731,6 +1731,10 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     }
                 }
             }
+            // Spindle: the playing cover behind the page.
+            "backdrop" => {
+                app.settings.backdrop = crate::settings::Backdrop::Playing;
+            }
             // Spindle: one of its own themes, "theme-midnight".
             name if name.starts_with("theme-") => {
                 if let Some(theme) = crate::spindle_themes::find(&name["theme-".len()..]) {

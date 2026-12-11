@@ -580,6 +580,16 @@ better themes.
   (the artwork is the label's and the repository is public). A theme
   backdrop drawn from the cover Spotify serves at run time, or from a
   picture of his own in the themes folder, is the open idea.
+- Background picture (1.0.7, Settings > Appearance, `settings.backdrop`
+  Off / Song playing / Keep this cover with `backdrop_url`, off by
+  default): `ui::page_backdrop` paints the cover behind the page pane
+  under a veil of the pane's colour (thicker downwards) in place of the
+  header wash. `App::page_backdrop` is a second `LyricsBackdrop` made 900
+  px and barely blurred (`LyricsBackdrop::page`). The cover is read from
+  Spotify at run time, which is how Nick gets a record's picture behind a
+  theme without the app shipping artwork. `--demo-show backdrop`. A
+  picture file of his own is not built. Light themes with their own
+  window colour now fill the panes with it (`Palette::pane`).
 - Sign-in with fewer steps (asked 2026-12-11, then dropped by Nick the
   same night; nothing built): Spotify allows
   a Development Mode Client ID five users and a developer one ID, so a

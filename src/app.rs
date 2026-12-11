@@ -773,6 +773,8 @@ pub struct App {
     lyrics_fullscreen_restoring: Option<bool>,
     lyrics_restore_maximized: bool,
     pub lyrics_backdrop: crate::images::LyricsBackdrop,
+    /// Spindle: the cover behind the page (Settings > Appearance).
+    pub page_backdrop: crate::images::LyricsBackdrop,
     pub softened_covers: crate::images::SoftenedCovers,
     /// The track the lyrics below are for.
     pub lyrics_uri: Option<String>,
@@ -1609,6 +1611,7 @@ impl App {
             lyrics_fullscreen_restoring: None,
             lyrics_restore_maximized: false,
             lyrics_backdrop: Default::default(),
+            page_backdrop: crate::images::LyricsBackdrop::page(),
             softened_covers: Default::default(),
             lyrics_uri: None,
             lyrics_retries: 0,

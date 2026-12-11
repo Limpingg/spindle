@@ -130,7 +130,9 @@ impl Palette {
     /// Spindle: the fill of the rounded panes.
     pub fn pane(&self) -> Color32 {
         // A touch under white on the light theme: pure white glared.
-        if self.dark {
+        // Spindle: a light theme with a window of its own (Igor's pink)
+        // keeps it.
+        if self.dark || self.window != Self::light().window {
             self.window
         } else {
             Color32::from_rgb(0xf4, 0xf6, 0xf8)

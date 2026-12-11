@@ -79,6 +79,18 @@ pub struct HomeSettings {
     pub recommendations: HomeShelfSettings,
 }
 
+/// Spindle: the picture behind the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Backdrop {
+    #[default]
+    Off,
+    /// The cover of the song playing.
+    Playing,
+    /// The cover kept in `backdrop_url`.
+    Kept,
+}
+
 /// What moves behind the player bar's controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -301,6 +313,11 @@ pub struct Settings {
     /// Spindle: the listener's own accent colour (red, green, blue) in
     /// place of the theme's; `None` keeps the theme's.
     pub accent: Option<[u8; 3]>,
+    /// Spindle: a cover behind the page, read from Spotify as every cover
+    /// is; never a picture shipped with the app.
+    pub backdrop: Backdrop,
+    /// Spindle: the address of the cover `Backdrop::Kept` shows.
+    pub backdrop_url: Option<String>,
     /// Spindle: Figtree with heavier weights in place of Inter
     /// (`theme::set_bolder`).
     pub bolder_text: bool,
@@ -565,6 +582,8 @@ impl Default for Settings {
             listening_in_sidebar: false,
             key_bindings: std::collections::BTreeMap::new(),
             accent: None,
+            backdrop: Backdrop::Off,
+            backdrop_url: None,
             // Off in tests, whose layouts were measured in Inter.
             bolder_text: !cfg!(test),
             discord_presence: true,

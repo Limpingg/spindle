@@ -930,12 +930,23 @@ pub struct LyricsBackdrop {
     texture: Option<egui::TextureHandle>,
     /// Whether `texture` has no see-through pixel.
     opaque: bool,
+    /// Spindle: the longest side and blur to make it at, in place of the
+    /// lyrics view's small, heavily blurred picture (the page's picture).
+    look: Option<(u32, f32)>,
 }
 
 /// How long a backdrop whose artwork failed to download waits to ask again.
 const BACKDROP_RETRY: Duration = Duration::from_secs(3);
 
 impl LyricsBackdrop {
+    /// Spindle: the picture behind the page: large and only softened.
+    pub fn page() -> Self {
+        Self {
+            look: Some((900, 1.5)),
+            ..Default::default()
+        }
+    }
+
     /// The blurred backdrop for `uri`.
     ///
     /// The artwork is fetched here, from the disk cache or the network,
@@ -955,6 +966,7 @@ impl LyricsBackdrop {
                 uri: uri.map(str::to_owned),
                 texture: self.texture.take().filter(|_| uri.is_some()),
                 opaque: self.opaque,
+                look: self.look,
                 ..Default::default()
             };
         }
@@ -968,11 +980,12 @@ impl LyricsBackdrop {
             let ctx = ctx.clone();
             let inner = Arc::clone(&loader.inner);
             let url = uri.to_string();
+            let (side, blur) = self.look.unwrap_or((256, LYRICS_BLUR));
             loader.inner.runtime.spawn(async move {
                 let result = match inner.fetch(&url).await {
                     Ok(bytes) => inner
                         .runtime
-                        .spawn_blocking(move || blurred_background(&bytes, LYRICS_BLUR))
+                        .spawn_blocking(move || backdrop_image(&bytes, side, blur))
                         .await
                         .map_err(|error| error.to_string()),
                     Err(error) => Err(error),
@@ -1143,6 +1156,19 @@ impl SoftenedCovers {
 
 fn blurred_background(bytes: &[u8], sigma: f32) -> Option<egui::ColorImage> {
     Some(blurred_image(decode(bytes).ok()?, sigma))
+}
+
+/// Spindle: a backdrop at `side` pixels with `sigma` of blur.
+fn backdrop_image(bytes: &[u8], side: u32, sigma: f32) -> Option<egui::ColorImage> {
+    if side == 256 {
+        return blurred_background(bytes, sigma);
+    }
+    let image = decode(bytes).ok()?.thumbnail(side, side);
+    let image = if sigma > 0.0 { image.blur(sigma) } else { image }.to_rgba8();
+    Some(egui::ColorImage::from_rgba_unmultiplied(
+        [image.width() as usize, image.height() as usize],
+        image.as_raw(),
+    ))
 }
 
 fn blurred_image(image: image::DynamicImage, sigma: f32) -> egui::ColorImage {

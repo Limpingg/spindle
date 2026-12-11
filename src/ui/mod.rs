@@ -363,9 +363,11 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 .unwrap_or(0.0);
             let countdown = matches!(&page, Page::Album(id)
                 if app.album_pages.get(id).is_some_and(|page| page.prerelease.is_some()));
+            // Spindle: a cover behind the page takes the wash's place.
+            let pictured = page_backdrop(app, ui, rect);
             // Countdown pages own their hero gradient. The generic artwork wash
             // otherwise leaves an unrelated color band behind the search bar.
-            if !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
+            if !pictured && !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
                 widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, bottom);
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
@@ -603,6 +605,40 @@ fn banner(
                 });
             });
         });
+}
+
+/// Spindle: paints the chosen cover behind the page, under a veil of the
+/// pane's own colour that thickens downwards so rows stay readable. The
+/// cover comes from Spotify as every cover does. False while there is none.
+fn page_backdrop(app: &mut App, ui: &egui::Ui, rect: Rect) -> bool {
+    use crate::settings::Backdrop;
+    let art = match app.settings.backdrop {
+        Backdrop::Off => return false,
+        Backdrop::Playing => app.now_playing().and_then(|now| now.art_url),
+        Backdrop::Kept => app.settings.backdrop_url.clone(),
+    };
+    let Some((texture, size)) = app
+        .page_backdrop
+        .texture(ui.ctx(), app.backend.art(), art.as_deref())
+        .map(|texture| (texture.id(), texture.resolution_vec2()))
+    else {
+        return false;
+    };
+    let painter = ui.painter().with_clip_rect(rect);
+    let uv = lyrics::cover_uv(rect.size(), size);
+    painter.add(lyrics::shaded_image(texture, rect, uv, [Color32::WHITE; 2]));
+    let pane = app.palette.pane();
+    let (top, bottom) = if app.palette.dark {
+        (0.55, 0.86)
+    } else {
+        (0.66, 0.9)
+    };
+    painter.add(widgets::vertical_gradient(
+        rect,
+        pane.gamma_multiply(top),
+        pane.gamma_multiply(bottom),
+    ));
+    true
 }
 
 /// The gradient behind a page's header, top to bottom: the art's colour
