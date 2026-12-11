@@ -524,11 +524,15 @@ Left from the list: tests for the new background paths, Discord Rich
 Presence, a Now Playing panel, pairing Soloist without Spotify's app,
 crossfade (unknown whether Soloist has it), the mini player (hidden on
 purpose; ask Nick).
-The Mac was linked on 2026-12-10 evening with Spindle running, but
-background clicks on the Connect and Queue buttons opened nothing while
-the page changed between screenshots (Nick browsing, or presses landing
-elsewhere); no live test was done. Ask him to leave the app alone or to
-allow full control before trying again.
+Live test on the Mac (2026-12-10, 21:25, a 1.0.2 or 1.0.3 copy with
+Soloist playing): Queue and its Recently played tab, the Connect panel,
+Listening activity, the profile menu, Listening stats, a friend's profile
+page (followers, following), Start a Jam on Soloist (box with link and QR,
+green strip, the Jam header in the Queue panel, still there after 35 s of
+CheckJam, End) all worked. Background computer use (computer_app_click)
+does nothing in Spindle: egui answers the press with a selection only, so
+ask Nick for full control and click by coordinate. The Listening stats
+dialog's switch has no label beside it.
 The daily Spotifast check runs (last 2026-12-10, "v0.18.0 is already in
 main"); issue 1 "Spotifast merge needs a hand" is stale and still open.
 
