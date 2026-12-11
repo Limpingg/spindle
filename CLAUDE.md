@@ -609,6 +609,26 @@ better themes.
   in the dashboard; the Soloist key is per account and stays while Soloist
   is forced.
 
+## Mac icon and the Keychain prompt (1.0.9, 2026-12-11)
+
+- Mac icon: Nick found the picture dim and blurred in the Dock and asked
+  for headphones alone, no head. `make-icons.py` `mac()` draws bold neon
+  headphones and one wave on a lit green tile (sheen, soft shadow) for
+  spindle-mac-1024.png, packaging/macos/icon-1024.png and spindle.icns.
+  Windows, the tray and the in-app logo keep his picture and the small
+  drawing. Rerunning the script rewrites the other files with different
+  bytes; restore them with git unless the picture changed.
+- Nick hates typing the Mac's password after every update. Cause: each
+  release is signed ad hoc, a new signer each time, and the Keychain ties
+  the saved grants to the signer. The Release workflow now imports a
+  self-signed code signing certificate from the SPINDLE_MAC_CERT_P12 and
+  SPINDLE_MAC_CERT_PASSWORD secrets when they exist and bundle.sh signs
+  with it (`SPINDLE_SIGN_HASH`), falling back to ad hoc. The secrets do
+  not exist yet (asked Nick 2026-12-11); once they do, the first update
+  asks one last time (Always Allow) and later ones should not. Never
+  commit the certificate's key: any app signed with it would read
+  Spindle's saved sign-ins. Never tried.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

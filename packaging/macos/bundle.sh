@@ -47,6 +47,12 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/spindle.icns"
 if [ -n "${CODESIGN_IDENTITY:-}" ]; then
     codesign --force --timestamp --options runtime \
         --sign "$CODESIGN_IDENTITY" "$app"
+elif [ -n "${SPINDLE_SIGN_HASH:-}" ] && codesign --force --sign "$SPINDLE_SIGN_HASH" "$app"; then
+    # Spindle: its own certificate, the same for every release. The
+    # Keychain ties saved sign-ins to the signer, so an update signed by
+    # the same one reads them without asking for the Mac's password. An ad
+    # hoc signature is a new signer each build.
+    echo "signed with Spindle's own certificate"
 else
     codesign --force --sign - "$app"
 fi

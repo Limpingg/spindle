@@ -4,7 +4,8 @@
 
     packaging/icons/spindle-1024.png       rounded square, clear corners
                                            (window, Windows tray, in-app logo)
-    packaging/icons/spindle-mac-1024.png   the same on Apple's icon grid
+    packaging/icons/spindle-mac-1024.png   the Mac's own drawing (below) on
+                                           Apple's icon grid
     packaging/macos/icon-1024.png          copy of the Mac master
     packaging/icons/spindle-tray-1024.png  the neon lines alone, for the
                                            macOS menu bar template
@@ -21,15 +22,21 @@ The picture's thin neon lines run into a round green blob at 16 to 32 px
 mirror ball. Those sizes get a simpler drawing of the same thing instead:
 the dark green square, the neon headband and ear cups, and a short wave.
 
+The Mac icon is a drawing too (2026-12-11): in the Dock the picture's thin
+lines blurred and the tile sat dim beside other apps, and Nick asked for
+headphones alone, no head. `mac()` draws bold neon headphones and one wave
+on a lit green tile with a sheen and a soft shadow.
+
 Run from the repository root: python3 packaging/icons/make-icons.py
 """
 
 import base64
 import io
+import math
 import struct
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[2]
 ICONS = ROOT / "packaging/icons"
@@ -102,6 +109,65 @@ def small(size: int) -> Image.Image:
     return image.resize((size, size), Image.LANCZOS)
 
 
+def mac_strokes(side: int) -> Image.Image:
+    """The Mac drawing's lines as a mask: headband, ear cups and a wave,
+    on a 100 unit grid at four times the size."""
+    big = side * 4
+    mask = Image.new("L", (big, big), 0)
+    draw = ImageDraw.Draw(mask)
+    unit = big / 100
+    draw.arc((17 * unit, 14 * unit, 83 * unit, 90 * unit), 180, 360, fill=255, width=int(5.4 * unit))
+    for left, right in ((9, 23), (77, 91)):
+        draw.rounded_rectangle((left * unit, 46 * unit, right * unit, 72 * unit), radius=int(6 * unit), fill=255)
+    points = []
+    for step in range(201):
+        along = step / 200
+        swell = math.exp(-(((along - 0.5) / 0.23) ** 2))
+        points.append(((27 + 46 * along) * unit, (59 - 14 * swell * math.sin(along * math.pi * 7)) * unit))
+    width = int(4.2 * unit)
+    draw.line(points, fill=255, width=width, joint="curve")
+    for x, y in (points[0], points[-1]):
+        draw.ellipse((x - width / 2, y - width / 2, x + width / 2, y + width / 2), fill=255)
+    return mask.resize((side, side), Image.LANCZOS)
+
+
+def mac(side: int = 824, inset: int = 100) -> Image.Image:
+    """The Mac icon: the drawing in neon on a lit green tile."""
+    flat = lambda colour: Image.new("RGBA", (side, side), colour + (255,))
+    column = Image.new("RGB", (1, side))
+    top, bottom = (14, 64, 36), (3, 20, 11)
+    for y in range(side):
+        share = y / (side - 1)
+        column.putpixel((0, y), tuple(int(a + (b - a) * share) for a, b in zip(top, bottom)))
+    art = column.resize((side, side)).convert("RGBA")
+    # A soft light behind the middle.
+    light = Image.new("L", (side, side), 0)
+    ImageDraw.Draw(light).ellipse((side * 0.15, side * 0.12, side * 0.85, side * 0.82), fill=70)
+    art = Image.composite(flat((40, 200, 110)), art, light.filter(ImageFilter.GaussianBlur(side * 0.12)))
+    lines = mac_strokes(side)
+    for blur, strength in ((side * 0.035, 150), (side * 0.012, 220)):
+        glow = lines.filter(ImageFilter.GaussianBlur(blur)).point(lambda value: min(255, value * strength // 255))
+        art = Image.composite(flat((40, 255, 120)), art, glow)
+    art = Image.composite(flat((64, 255, 128)), art, lines)
+    core = lines.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
+    art = Image.composite(flat((214, 255, 226)), art, core.point(lambda value: value * 150 // 255))
+    # A sheen over the top half.
+    sheen = Image.new("L", (side, side), 0)
+    draw = ImageDraw.Draw(sheen)
+    for y in range(side // 2):
+        draw.line((0, y, side, y), fill=int(26 * (1 - y / (side / 2))))
+    art = Image.composite(flat((255, 255, 255)), art, sheen)
+    art.putalpha(rounded_mask(side))
+    canvas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    shade = Image.new("L", (1024, 1024), 0)
+    shade.paste(rounded_mask(side).point(lambda alpha: alpha * 110 // 255), (inset, inset + 12))
+    shadow = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    shadow.putalpha(shade.filter(ImageFilter.GaussianBlur(14)))
+    canvas.alpha_composite(shadow)
+    canvas.alpha_composite(art, (inset, inset))
+    return canvas
+
+
 def ico(master: Image.Image, path: Path) -> None:
     sizes = [16, 24, 32, 48, 64, 128, 256]
     entries = []
@@ -147,15 +213,15 @@ def svg(master: Image.Image, path: Path) -> None:
 
 def main() -> None:
     master = placed(976, 24)
-    mac = placed(824, 100)
+    mac_master = mac()
     master.save(ICONS / "spindle-1024.png", optimize=True)
-    mac.save(ICONS / "spindle-mac-1024.png", optimize=True)
-    mac.save(ROOT / "packaging/macos/icon-1024.png", optimize=True)
+    mac_master.save(ICONS / "spindle-mac-1024.png", optimize=True)
+    mac_master.save(ROOT / "packaging/macos/icon-1024.png", optimize=True)
     lines().save(ICONS / "spindle-tray-1024.png", optimize=True)
     small(256).save(ICONS / "spindle-small-256.png", optimize=True)
     svg(master, ICONS / "spindle.svg")
     ico(master, ROOT / "packaging/windows/spindle.ico")
-    icns(mac, ROOT / "packaging/macos/spindle.icns")
+    icns(mac_master, ROOT / "packaging/macos/spindle.icns")
     master.resize((64, 64), Image.LANCZOS).save(ROOT / "installer/assets/window-icon.png", optimize=True)
     print("icons written")
 
