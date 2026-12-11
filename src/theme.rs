@@ -103,7 +103,8 @@ impl Palette {
     /// Spindle: the big round play button: the brand green with a dark
     /// glyph on both themes, as Spotify has it.
     pub fn play_button(&self) -> (Color32, Color32, Color32) {
-        if self.dark {
+        // A light theme with an accent of its own (Sakura's pink) keeps it.
+        if self.dark || self.accent != Self::light().accent {
             (self.accent, self.accent_hover, self.on_accent)
         } else {
             // A deeper green with a white glyph, so the disc holds 3:1
@@ -441,15 +442,42 @@ pub fn titlebar_inset(ctx: &egui::Context) -> f32 {
     }
 }
 
+/// Spindle: whether the interface draws in Figtree with each weight one
+/// step heavier (Settings > Appearance > Bolder text), which sits closer to
+/// Spotify's own face than Inter's thin regular. Off in tests, whose
+/// layouts were measured in Inter.
+static BOLDER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(!cfg!(test));
+
+fn bolder() -> bool {
+    BOLDER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Switches the bolder face on or off, installing the fonts again on a
+/// change.
+pub fn set_bolder(ctx: &egui::Context, on: bool) {
+    if BOLDER.swap(on, std::sync::atomic::Ordering::Relaxed) != on {
+        install_fonts(ctx);
+    }
+}
+
 pub fn regular(size: f32) -> egui::FontId {
+    if bolder() {
+        return fastframe_fonts::Weight::Medium.font_id(size);
+    }
     fastframe_fonts::Weight::Regular.font_id(size)
 }
 
 pub fn medium(size: f32) -> egui::FontId {
+    if bolder() {
+        return fastframe_fonts::Weight::SemiBold.font_id(size);
+    }
     fastframe_fonts::Weight::Medium.font_id(size)
 }
 
 pub fn semibold(size: f32) -> egui::FontId {
+    if bolder() {
+        return fastframe_fonts::Weight::Bold.font_id(size);
+    }
     fastframe_fonts::Weight::SemiBold.font_id(size)
 }
 
@@ -617,10 +645,30 @@ fn install_fonts(ctx: &egui::Context) {
     let emoji = egui::FontData::from_static(include_bytes!("../assets/fonts/NotoEmoji.ttf"));
     // fastframe after eef4014 draws the platform's face by default;
     // Spindle keeps Inter.
-    let mut fonts = fastframe_fonts::FontSetup::default()
+    let mut setup = fastframe_fonts::FontSetup::default()
         .primary(fastframe_fonts::Primary::Inter)
-        .companion("noto_emoji", std::sync::Arc::new(emoji))
-        .definitions();
+        .companion("noto_emoji", std::sync::Arc::new(emoji));
+    if bolder()
+        && let Ok(font) = fastframe_fonts::LocalFont::from_bytes(
+            include_bytes!("../assets/fonts/Figtree.ttf").to_vec(),
+            0,
+        )
+    {
+        setup = setup.local_font(font);
+    }
+    let mut fonts = setup.definitions();
+    if bolder() {
+        // Text drawn in egui's own styles (labels, menus, fields) steps up
+        // with the rest: the proportional family leads with the medium
+        // weight's faces.
+        let medium = fonts
+            .families
+            .get(&fastframe_fonts::Weight::Medium.family())
+            .cloned();
+        if let Some(medium) = medium {
+            fonts.families.insert(egui::FontFamily::Proportional, medium);
+        }
+    }
     text_rendering().apply_to(&mut fonts);
     ctx.set_fonts(fonts);
 }

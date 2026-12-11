@@ -1,0 +1,18 @@
+{
+  "base": "dark",
+  "colors": {
+    "window": "#17100f",
+    "panel": "#1d1413",
+    "surface": "#2a1c1a",
+    "surface_hover": "#382523",
+    "surface_active": "#47302d",
+    "outline": "#96706a",
+    "text": "#fff1ea",
+    "secondary": "#d9b3a6",
+    "dim": "#b08a7d",
+    "accent": "#ff7a45",
+    "accent_hover": "#ff9668",
+    "on_accent": "#1b0d07",
+    "tint": "#d9482b55"
+  }
+}

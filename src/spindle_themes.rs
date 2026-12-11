@@ -1,0 +1,121 @@
+//! Spindle: its own themes, shipped as palette files beside the shared ones.
+//!
+//! [`install`] writes each into the themes folder the first time it runs,
+//! where the theme picker lists every file. From then on a file is the
+//! listener's: never rewritten, and a deleted one stays deleted. A theme
+//! added in a later version is written once when it arrives.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+/// The file in the themes folder that lists Spindle's themes already
+/// written there, one filename per line.
+const INSTALLED: &str = ".installed-spindle-themes";
+
+/// Every theme: its filename and its JSON.
+pub const FILES: &[(&str, &str)] = &[
+    ("Blackout.json", include_str!("../assets/themes/Blackout.json")),
+    ("Midnight.json", include_str!("../assets/themes/Midnight.json")),
+    ("Neon.json", include_str!("../assets/themes/Neon.json")),
+    ("Sunset.json", include_str!("../assets/themes/Sunset.json")),
+    ("Crimson.json", include_str!("../assets/themes/Crimson.json")),
+    ("Ocean.json", include_str!("../assets/themes/Ocean.json")),
+    ("Gold.json", include_str!("../assets/themes/Gold.json")),
+    ("Mono.json", include_str!("../assets/themes/Mono.json")),
+    ("Daylight.json", include_str!("../assets/themes/Daylight.json")),
+    ("Sakura.json", include_str!("../assets/themes/Sakura.json")),
+];
+
+/// The theme called `name` ("Midnight"), read into Spindle's palette.
+pub fn find(name: &str) -> Option<crate::theme::CustomTheme> {
+    let (filename, text) = FILES
+        .iter()
+        .find(|(filename, _)| fastframe_theme::display_name(filename).eq_ignore_ascii_case(name))?;
+    Some(crate::theme::CustomTheme {
+        filename: (*filename).to_owned(),
+        palette: fastframe_theme::parse_palette(text).ok()?,
+    })
+}
+
+/// Writes the themes not yet recorded into `directory`, unless a file
+/// already has the name.
+pub fn install(directory: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(directory)?;
+    let record = directory.join(INSTALLED);
+    let mut installed: BTreeSet<String> = std::fs::read_to_string(&record)
+        .map(|text| text.lines().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let before = installed.len();
+    for (name, contents) in FILES {
+        if installed.contains(*name) {
+            continue;
+        }
+        let path = directory.join(name);
+        if !path.exists() {
+            std::fs::write(&path, contents)?;
+        }
+        installed.insert((*name).to_owned());
+    }
+    if installed.len() != before {
+        let lines: Vec<&str> = installed.iter().map(String::as_str).collect();
+        std::fs::write(&record, lines.join("\n") + "\n")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn luminance(color: egui::Color32) -> f32 {
+        let channel = |value: u8| {
+            let value = f32::from(value) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+    }
+
+    fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn every_theme_reads_and_its_text_stands_out() {
+        for (filename, _) in FILES {
+            let name = fastframe_theme::display_name(filename);
+            let palette = find(name).unwrap_or_else(|| panic!("{name} does not read")).palette;
+            for (what, color, least) in [
+                ("text", palette.text, 7.0),
+                ("secondary", palette.secondary, 4.5),
+                ("dim", palette.dim, 4.5),
+            ] {
+                for ground in [palette.window, palette.panel, palette.surface] {
+                    let got = contrast(color, ground);
+                    assert!(got >= least, "{name}: {what} is {got:.1}:1");
+                }
+            }
+            assert!(
+                contrast(palette.on_accent, palette.accent) >= 4.5,
+                "{name}: the glyph on the accent"
+            );
+        }
+    }
+
+    #[test]
+    fn a_theme_is_written_once_and_a_deleted_one_stays_deleted() {
+        let folder = std::env::temp_dir().join(format!("spindle-themes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        install(&folder).unwrap();
+        let midnight = folder.join("Midnight.json");
+        assert!(midnight.exists());
+        std::fs::remove_file(&midnight).unwrap();
+        install(&folder).unwrap();
+        assert!(!midnight.exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+}

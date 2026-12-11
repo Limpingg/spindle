@@ -301,6 +301,9 @@ pub struct Settings {
     /// Spindle: the listener's own accent colour (red, green, blue) in
     /// place of the theme's; `None` keeps the theme's.
     pub accent: Option<[u8; 3]>,
+    /// Spindle: Figtree with heavier weights in place of Inter
+    /// (`theme::set_bolder`).
+    pub bolder_text: bool,
     /// Spindle: the song playing shows on the listener's Discord card
     /// (src/discord.rs).
     pub discord_presence: bool,
@@ -562,6 +565,8 @@ impl Default for Settings {
             listening_in_sidebar: false,
             key_bindings: std::collections::BTreeMap::new(),
             accent: None,
+            // Off in tests, whose layouts were measured in Inter.
+            bolder_text: !cfg!(test),
             discord_presence: true,
             discord_app_id: String::new(),
             gapless: true,

@@ -554,6 +554,29 @@ portal 2026-12-10; the name is what follows "Listening to"). The ID field
 (`discord_app_id`, index 23) shows only if the default is ever empty.
 Never tried against a real Discord.
 
+## Font and themes (1.0.6, 2026-12-11)
+
+Nick: the app looks like Spotify but the thin font ruins it, and he wants
+better themes.
+- Bolder text (`settings.bolder_text`, on by default, off under cfg(test)
+  since every layout test was measured in Inter; Settings > Appearance):
+  `theme::set_bolder` installs Figtree (assets/fonts/Figtree.ttf, OFL,
+  variable, a fastframe `LocalFont` leading Inter) and `regular`, `medium`
+  and `semibold` each answer one weight heavier; egui's own text styles
+  lead with the medium faces. Spotify's own face (Spotify Mix) is theirs
+  and never shipped.
+- src/spindle_themes.rs: ten palette files in assets/themes (Blackout,
+  Midnight, Neon, Sunset, Crimson, Ocean, Gold, Mono, Daylight, Sakura),
+  written into the themes folder once (`.installed-spindle-themes`), where
+  the picker lists them beside the eight shared ones. A test holds each to
+  7:1 text and 4.5:1 secondary and dim. `--demo-show theme-midnight`
+  shows one. A light theme with its own accent colours the play button.
+- Sign-in with fewer steps (asked 2026-12-11, not built): Spotify allows
+  a Development Mode Client ID five users and a developer one ID, so a
+  Client ID of Nick's built in would cover him and four friends he adds
+  in the dashboard; the Soloist key is per account and stays while Soloist
+  is forced.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

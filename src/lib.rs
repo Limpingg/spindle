@@ -65,6 +65,7 @@ pub mod settings;
 pub mod single_instance;
 pub mod sink;
 pub mod skin;
+pub mod spindle_themes;
 pub mod skin_previews;
 pub mod soloist;
 pub mod sonos;

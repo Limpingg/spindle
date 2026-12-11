@@ -1657,6 +1657,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 },
             );
+            // Spindle: the rounder, heavier face.
+            let bolder_row = RowText::new(
+                gettext(locale, "Bolder text"),
+                gettext(
+                    locale,
+                    "A rounder face with heavier letters, closer to Spotify's. Off draws the thinner Inter.",
+                ),
+            );
+            filtered_row(ui, &palette, &needle, &appearance, &bolder_row, |ui| {
+                let label = gettext(locale, "Bolder text");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.bolder_text).changed() {
+                    changed = true;
+                }
+            });
             // Spindle: an accent colour of the listener's own, over any theme.
             let accent_row = RowText::new(
                 gettext(locale, "Accent colour"),

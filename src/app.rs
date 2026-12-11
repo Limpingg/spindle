@@ -6192,6 +6192,10 @@ impl App {
             .clone()
             .into_iter()
             .chain(self.settings.theme_pair.filenames());
+        // Spindle: its own themes go into the folder before it is read.
+        if let Err(error) = crate::spindle_themes::install(&self.dirs.config.join("themes")) {
+            log::warn!("could not write Spindle's themes: {error}");
+        }
         self.custom_themes
             .start(self.dirs.config.join("themes"), selected, move || {
                 waker.wake()
@@ -6268,6 +6272,7 @@ impl App {
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
+        theme::set_bolder(ctx, self.settings.bolder_text);
         // winit reports no system theme on Linux, so "Follow system" falls
         // back to what the desktop portal says.
         #[cfg(target_os = "linux")]

@@ -1731,6 +1731,14 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     }
                 }
             }
+            // Spindle: one of its own themes, "theme-midnight".
+            name if name.starts_with("theme-") => {
+                if let Some(theme) = crate::spindle_themes::find(&name["theme-".len()..]) {
+                    app.settings.custom_theme = Some(theme.filename.clone());
+                    app.settings.custom_theme_cache = Some(theme);
+                    app.actions.push(Action::SettingsChanged);
+                }
+            }
             "light" => {
                 app.settings.theme = crate::settings::ThemeChoice::Light;
                 app.actions.push(Action::SettingsChanged);
