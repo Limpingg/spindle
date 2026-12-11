@@ -504,6 +504,34 @@ Not done: listening counts a song once when repeated back to back; no
 Pause command (the built-in player is paused with Toggle); tests for
 game_mode, hotkeys, after_wake, check_jam and redirect_built_in.
 
+## Council picks built (1.0.4, 2026-12-10)
+
+Nick said "lets do all" to the council's list. Built so far:
+- `Action::AddPlayingToLastPlaylist`: an app command (no default key) and
+  a game key (Ctrl+Alt+A, Control+Option+A on the Mac).
+- Settings: Playback rows 16 to 21 draw in their own section, "Gaming and
+  extras", after Playback (same `playback_rows` indexes).
+- Listening stats: `Listening::credit` counts plays per song per year
+  (`songs` in listening.json); the dialog lists the year's top 5 songs and
+  artists and says the counts are this computer's only.
+- Appearance > Accent colour: `settings.accent` (seven swatches, any
+  colour, or Theme) replaces the palette's accent in `sync_theme`.
+- First run: the register card says Step 1 of 3 (it must stay short: a
+  test fits the sign-in card in 760x520), Soloist's welcome says why it
+  exists (plays count), one term "Soloist key", pairing names Spotify's
+  desktop app, Mac install notes say Apple silicon and the Done step.
+Left from the list: tests for the new background paths, Discord Rich
+Presence, a Now Playing panel, pairing Soloist without Spotify's app,
+crossfade (unknown whether Soloist has it), the mini player (hidden on
+purpose; ask Nick).
+The Mac was linked on 2026-12-10 evening with Spindle running, but
+background clicks on the Connect and Queue buttons opened nothing while
+the page changed between screenshots (Nick browsing, or presses landing
+elsewhere); no live test was done. Ask him to leave the app alone or to
+allow full control before trying again.
+The daily Spotifast check runs (last 2026-12-10, "v0.18.0 is already in
+main"); issue 1 "Spotifast merge needs a hand" is stale and still open.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's

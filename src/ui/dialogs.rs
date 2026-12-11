@@ -883,13 +883,74 @@ fn listening_stats(app: &mut App, ui: &mut egui::Ui) {
         egui::Label::new(
             egui::RichText::new(gettext(
                 locale,
-                "Songs count once they play 30 seconds, as Spotify counts a play. Counted on this computer since Spindle 1.0.1, wherever the music plays.",
+                "Songs count once they play 30 seconds, as Spotify counts a play. Counted by Spindle on this computer only (your other computer keeps its own), since Spindle 1.0.1.",
             ))
             .font(theme::regular(12.5))
             .color(palette.secondary),
         )
         .wrap(),
     );
+    // The year's top songs and artists, a preview of Wrapped from what
+    // Spindle saw on this computer.
+    let today = crate::listening::today();
+    let year = today.get(..4).unwrap_or("").to_string();
+    let songs = app.listened.top_songs(&today, 5);
+    let artists = app.listened.top_artists(&today, 5);
+    if !songs.is_empty() {
+        ui.add_space(14.0);
+        let plays = |plays: u32| {
+            if plays == 1 {
+                gettext(locale, "1 play").into_owned()
+            } else {
+                // Translators: {count} is a number of plays.
+                gettext(locale, "{count} plays").replace("{count}", &plays.to_string())
+            }
+        };
+        // Translators: {year} is a year, such as 2026.
+        let title = gettext(locale, "Top songs of {year}").replace("{year}", &year);
+        theme::text(ui, title, theme::bold(14.0), palette.text);
+        ui.add_space(4.0);
+        for (place, song) in songs.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let line = if song.artist.is_empty() {
+                    format!("{}. {}", place + 1, song.title)
+                } else {
+                    format!("{}. {} \u{b7} {}", place + 1, song.title, song.artist)
+                };
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    theme::text(ui, plays(song.plays), theme::regular(12.5), palette.secondary);
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(line)
+                                    .font(theme::regular(13.0))
+                                    .color(palette.text),
+                            )
+                            .truncate(),
+                        );
+                    });
+                });
+            });
+        }
+        ui.add_space(10.0);
+        // Translators: {year} is a year, such as 2026.
+        let title = gettext(locale, "Top artists of {year}").replace("{year}", &year);
+        theme::text(ui, title, theme::bold(14.0), palette.text);
+        ui.add_space(4.0);
+        for (place, (artist, count)) in artists.iter().enumerate() {
+            ui.horizontal(|ui| {
+                theme::text(
+                    ui,
+                    format!("{}. {artist}", place + 1),
+                    theme::regular(13.0),
+                    palette.text,
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    theme::text(ui, plays(*count), theme::regular(12.5), palette.secondary);
+                });
+            });
+        }
+    }
     ui.add_space(16.0);
     let mut shown = app.settings.listening_line;
     if super::widgets::switch(ui, &palette, &gettext(locale, "Show in the window"), &mut shown)

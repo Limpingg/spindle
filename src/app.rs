@@ -6283,13 +6283,28 @@ impl App {
             }
         }
         let dark = ctx.theme() == egui::Theme::Dark;
-        let palette = self.custom_palette(dark).unwrap_or_else(|| {
+        let mut palette = self.custom_palette(dark).unwrap_or_else(|| {
             if dark {
                 Palette::dark()
             } else {
                 Palette::light()
             }
         });
+        // Spindle: the listener's own accent over any theme's.
+        if let Some([red, green, blue]) = self.settings.accent {
+            let accent = egui::Color32::from_rgb(red, green, blue);
+            palette.accent = accent;
+            // Hover: toward white on dark themes, toward black on light.
+            let toward = if dark { egui::Color32::WHITE } else { egui::Color32::BLACK };
+            palette.accent_hover = accent.lerp_to_gamma(toward, 0.18);
+            // Text on the accent stays readable on bright and dark picks.
+            let light = 0.299 * f32::from(red) + 0.587 * f32::from(green) + 0.114 * f32::from(blue);
+            palette.on_accent = if light > 150.0 {
+                egui::Color32::BLACK
+            } else {
+                egui::Color32::WHITE
+            };
+        }
         if self.applied_dark != Some(dark) || self.palette != palette {
             // The first colours need no reveal, and the mini player's window
             // is drawn by its skin.
@@ -6377,10 +6392,18 @@ impl App {
     fn count_listening(&mut self, now: bool) {
         let playing = self.now_playing();
         let today = crate::listening::today();
-        self.listened.look(
+        let counted = self.listened.look(
             playing.as_ref().map(|now| (now.uri.as_str(), now.playing)),
             &today,
         );
+        if counted && let Some(now) = &playing {
+            let artist = now
+                .artists
+                .first()
+                .map(|artist| artist.name.as_str())
+                .unwrap_or("");
+            self.listened.credit(&today, &now.uri, &now.title, artist);
+        }
         if self.offline {
             return;
         }
@@ -14774,6 +14797,23 @@ impl App {
                 }
             }
             Action::SaveLog => self.save_log(),
+            Action::AddPlayingToLastPlaylist => {
+                match (self.last_playlist(), self.now_playing_item()) {
+                    (Some((id, name)), Some(item)) => self.apply(
+                        Action::AddToPlaylist {
+                            playlist_id: id,
+                            playlist_name: name,
+                            items: vec![item],
+                        },
+                        ctx,
+                    ),
+                    (None, _) => self.toast(gettext(
+                        self.locale,
+                        "Add a song to a playlist once, and this key adds to that playlist from then on.",
+                    )),
+                    (_, None) => {}
+                }
+            }
             Action::FollowUser { id, name, follow } => {
                 self.backend.api(ApiRequest::FollowUser { id, name, follow });
             }

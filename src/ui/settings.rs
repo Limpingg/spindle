@@ -912,7 +912,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ),
     )
     .when(app.local_ready && !crate::session_search::has_grant(&app.dirs.state));
-    if section_matches(&needle, &playback, &playback_rows) {
+    if section_matches(&needle, &playback, &playback_rows[..16]) {
         any_visible = true;
         section(ui, &palette, &playback, |ui| {
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[0], |ui| {
@@ -1141,59 +1141,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     start_choice,
                 );
             }
-            #[cfg(any(windows, target_os = "macos"))]
-            filtered_row(ui, &palette, &needle, &playback, &playback_rows[16], |ui| {
-                let label = gettext(locale, "Keys that work in games");
-                if widgets::switch(ui, &palette, &label, &mut app.settings.global_hotkeys)
-                    .changed()
-                {
-                    changed = true;
-                }
-            });
-            filtered_row(ui, &palette, &needle, &playback, &playback_rows[17], |ui| {
-                let label = gettext(locale, "Add to playlist on song rows");
-                if widgets::switch(ui, &palette, &label, &mut app.settings.row_plus).changed() {
-                    changed = true;
-                }
-            });
-            filtered_row(ui, &palette, &needle, &playback, &playback_rows[18], |ui| {
-                let label = gettext(locale, "Memory saver");
-                let mut on = app
-                    .settings
-                    .memory_saver
-                    .unwrap_or_else(crate::lean::small_ram);
-                if widgets::switch(ui, &palette, &label, &mut on).changed() {
-                    app.settings.memory_saver = Some(on);
-                    changed = true;
-                }
-            });
-            filtered_row(ui, &palette, &needle, &playback, &playback_rows[19], |ui| {
-                let label = gettext(locale, "Listening stats");
-                if widgets::switch(ui, &palette, &label, &mut app.settings.listening_line)
-                    .changed()
-                {
-                    changed = true;
-                }
-            });
-            filtered_row(ui, &palette, &needle, &playback, &playback_rows[21], |ui| {
-                if theme::pill_button(ui, &palette, &gettext(locale, "Customize"), false).clicked() {
-                    app.actions
-                        .push(Action::ShowDialog(crate::model::Dialog::EditShortcuts));
-                }
-            });
-            filtered_row(ui, &palette, &needle, &playback, &playback_rows[20], |ui| {
-                let label = gettext(locale, "Listening stats in the sidebar");
-                if widgets::switch(
-                    ui,
-                    &palette,
-                    &label,
-                    &mut app.settings.listening_in_sidebar,
-                )
-                .changed()
-                {
-                    changed = true;
-                }
-            });
             #[cfg(target_os = "macos")]
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[11], |ui| {
                 if widgets::switch(
@@ -1319,6 +1266,68 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 });
             }
+        });
+    }
+
+    // Spindle: its own extras in a section of their own, out of the long
+    // Playback list: game keys, shortcuts, memory saver, listening stats.
+    let extras = gettext(locale, "Gaming and extras");
+    if section_matches(&needle, &extras, &playback_rows[16..]) {
+        any_visible = true;
+        section(ui, &palette, &extras, |ui| {
+            #[cfg(any(windows, target_os = "macos"))]
+            filtered_row(ui, &palette, &needle, &extras, &playback_rows[16], |ui| {
+                let label = gettext(locale, "Keys that work in games");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.global_hotkeys)
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &extras, &playback_rows[17], |ui| {
+                let label = gettext(locale, "Add to playlist on song rows");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.row_plus).changed() {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &extras, &playback_rows[18], |ui| {
+                let label = gettext(locale, "Memory saver");
+                let mut on = app
+                    .settings
+                    .memory_saver
+                    .unwrap_or_else(crate::lean::small_ram);
+                if widgets::switch(ui, &palette, &label, &mut on).changed() {
+                    app.settings.memory_saver = Some(on);
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &extras, &playback_rows[19], |ui| {
+                let label = gettext(locale, "Listening stats");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.listening_line)
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &extras, &playback_rows[21], |ui| {
+                if theme::pill_button(ui, &palette, &gettext(locale, "Customize"), false).clicked() {
+                    app.actions
+                        .push(Action::ShowDialog(crate::model::Dialog::EditShortcuts));
+                }
+            });
+            filtered_row(ui, &palette, &needle, &extras, &playback_rows[20], |ui| {
+                let label = gettext(locale, "Listening stats in the sidebar");
+                if widgets::switch(
+                    ui,
+                    &palette,
+                    &label,
+                    &mut app.settings.listening_in_sidebar,
+                )
+                .changed()
+                {
+                    changed = true;
+                }
+            });
         });
     }
 
@@ -1604,6 +1613,69 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 },
             );
+            // Spindle: an accent colour of the listener's own, over any theme.
+            let accent_row = RowText::new(
+                gettext(locale, "Accent colour"),
+                gettext(
+                    locale,
+                    "The colour of buttons, switches and what is playing. Theme uses the theme's own.",
+                ),
+            );
+            filtered_row(ui, &palette, &needle, &appearance, &accent_row, |ui| {
+                const SWATCHES: [(&str, [u8; 3]); 7] = [
+                    ("Spindle neon", [0x39, 0xff, 0x14]),
+                    ("Spotify green", [0x1e, 0xd7, 0x60]),
+                    ("Blue", [0x4c, 0x9a, 0xff]),
+                    ("Purple", [0xa7, 0x7b, 0xff]),
+                    ("Pink", [0xff, 0x5c, 0xa8]),
+                    ("Orange", [0xff, 0x8a, 0x3d]),
+                    ("Red", [0xf0, 0x4c, 0x4c]),
+                ];
+                ui.spacing_mut().item_spacing.x = 6.0;
+                // Right to left, so the row reads Theme first on screen.
+                let mut color = app.settings.accent.unwrap_or([
+                    palette.accent.r(),
+                    palette.accent.g(),
+                    palette.accent.b(),
+                ]);
+                if ui
+                    .color_edit_button_srgb(&mut color)
+                    .on_hover_text(gettext(locale, "Any colour"))
+                    .changed()
+                {
+                    app.settings.accent = Some(color);
+                    changed = true;
+                }
+                for (name, rgb) in SWATCHES.iter().rev() {
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
+                    let fill = egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                    ui.painter().circle_filled(rect.center(), 9.0, fill);
+                    if app.settings.accent == Some(*rgb) {
+                        ui.painter().circle_stroke(
+                            rect.center(),
+                            10.5,
+                            egui::Stroke::new(1.5, palette.text),
+                        );
+                    }
+                    let response = response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(gettext(locale, name));
+                    response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *name)
+                    });
+                    if response.clicked() {
+                        app.settings.accent = Some(*rgb);
+                        changed = true;
+                    }
+                }
+                if app.settings.accent.is_some()
+                    && theme::pill_button(ui, &palette, &gettext(locale, "Theme"), false).clicked()
+                {
+                    app.settings.accent = None;
+                    changed = true;
+                }
+            });
             {
                 use crate::settings::PlayerBarVis;
                 let choices = [

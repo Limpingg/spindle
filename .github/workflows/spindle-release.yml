@@ -251,7 +251,7 @@ jobs:
             else
               echo "- **Windows:** setup installs for your account only, with no administrator prompt. Spindle is not code signed yet, so SmartScreen warns the first time: choose **More info**, then **Run anyway**. Start Spindle normally, not as administrator."
             fi
-            echo "- **Mac:** drag Spindle into Applications. On first open macOS blocks it because it is not notarized yet: open **System Settings > Privacy & Security**, scroll down and choose **Open Anyway**. If macOS says Spindle is damaged, run \`xattr -dr com.apple.quarantine /Applications/Spindle.app\` in Terminal, then open it again."
+            echo "- **Mac:** needs an Apple silicon Mac (M1 or newer). Drag Spindle into Applications and open it once: macOS blocks it because it is not notarized yet. Click Done, then open **System Settings > Privacy & Security**, scroll down, choose **Open Anyway** and enter your password. If macOS says Spindle is damaged, run \`xattr -dr com.apple.quarantine /Applications/Spindle.app\` in Terminal, then open it again."
             echo "- Spindle updates itself: it checks when it starts and offers the new version."
             echo
             echo "The files named \`spindle-v$VERSION-...\`, checksums.txt and checksums.txt.sig are what Spindle's built in updater downloads. You do not need them."

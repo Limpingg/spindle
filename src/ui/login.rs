@@ -461,7 +461,7 @@ fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32) {
         ui,
         gettext(
             locale,
-            "Spotify asks you to register Spindle once, on an account with Premium. It takes about two minutes and gives you a Client ID.",
+            "Step 1 of 3. Register Spindle with Spotify once (needs Premium, about two minutes) to get a Client ID, your copy's code.",
         ),
         theme::regular(13.0),
         palette.secondary,
@@ -509,14 +509,20 @@ fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32) {
         ui,
         &palette,
         4,
-        &gettext(locale, "Tick Web API, accept the terms, and save."),
+        &gettext(
+            locale,
+            "Tick the Web API box, accept the terms, and save.",
+        ),
         |_| {},
     );
     step(
         ui,
         &palette,
         5,
-        &gettext(locale, "Paste the Client ID into the field and sign in."),
+        &gettext(
+            locale,
+            "Paste the Client ID Spotify shows into the field and sign in.",
+        ),
         |_| {},
     );
 }

@@ -53,9 +53,10 @@ remove it the normal way. If Windows SmartScreen warns the first time,
 choose "More info", then "Run anyway". Start Spindle normally, not as
 administrator.
 
-**Mac:** drag Spindle into Applications. macOS blocks the first open
-because the app is not notarized: open System Settings > Privacy &
-Security, scroll down and choose "Open Anyway". If macOS says Spindle is
+**Mac:** needs an Apple silicon Mac (M1 or newer). Drag Spindle into
+Applications and open it once. macOS blocks that first open because the
+app is not notarized: click Done, then open System Settings > Privacy &
+Security, scroll down, choose "Open Anyway" and enter your password. If macOS says Spindle is
 damaged, run `xattr -dr com.apple.quarantine /Applications/Spindle.app` in
 Terminal, then open it again.
 

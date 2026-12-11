@@ -1343,6 +1343,9 @@ pub enum Action {
         public: Option<bool>,
     },
     DeletePlaylist(String),
+    /// Spindle: adds the song playing to the playlist last added to (a
+    /// key, also in games; the tray has the same item).
+    AddPlayingToLastPlaylist,
     /// Spindle: follows or unfollows a Spotify user.
     FollowUser {
         id: String,

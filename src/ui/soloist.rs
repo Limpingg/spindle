@@ -322,13 +322,13 @@ fn welcome(app: &mut App, ui: &mut egui::Ui) {
         &gettext(locale, "Listen with Spotify Soloist"),
         &gettext(
             locale,
-            "Spotify's own player, running on this computer. Spindle sets it up and keeps it updated.",
+            "Spotify's own player, running on this computer. Songs it plays count toward your Recently played, On Repeat and Wrapped, which other players can't promise. Spindle sets it up and keeps it updated.",
         ),
     );
     ui.add_space(20.0);
     left_aligned(ui, |ui| {
         for (number, text) in [
-            gettext(locale, "Get your personal key from Spotify."),
+            gettext(locale, "Get your Soloist key from Spotify."),
             gettext(locale, "Spindle downloads the player."),
             gettext(locale, "Choose it once in the Spotify app."),
         ]
@@ -564,7 +564,10 @@ fn pairing(app: &mut App, ui: &mut egui::Ui, name: &str) {
             ui,
             &palette,
             1,
-            &gettext(locale, "Open the Spotify desktop app, on the same account."),
+            &gettext(
+                locale,
+                "Open Spotify's own app on this computer (spotify.com/download), signed in to the same account. The phone app often won't list Soloist the first time.",
+            ),
             |_| {},
         );
         super::login::step(

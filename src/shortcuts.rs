@@ -46,6 +46,12 @@ pub const APP: &[Command] = &[
         default: if cfg!(target_os = "macos") { "Cmd+Shift+H" } else { "Cmd+H" },
         action: || Action::Open(Page::Home),
     },
+    Command {
+        id: "add_to_last",
+        label: "Add this song to the last playlist",
+        default: "",
+        action: || Action::AddPlayingToLastPlaylist,
+    },
     Command { id: "devices", label: "Connect: devices and speakers", default: "", action: || Action::ToggleDevicesPopup },
     Command { id: "jam", label: "Start a Jam", default: "", action: || Action::StartJam },
     Command {
@@ -82,6 +88,12 @@ pub const GAME: &[Command] = &[
         label: "Volume up",
         default: if cfg!(target_os = "macos") { "Ctrl+Alt+Up" } else { "Cmd+Alt+Up" },
         action: || Action::VolumeBy(5),
+    },
+    Command {
+        id: "game_add_to_last",
+        label: "Add this song to the last playlist",
+        default: if cfg!(target_os = "macos") { "Ctrl+Alt+A" } else { "Cmd+Alt+A" },
+        action: || Action::AddPlayingToLastPlaylist,
     },
     Command {
         id: "game_volume_down",

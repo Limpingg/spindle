@@ -43,6 +43,17 @@ struct Saved {
     /// By local date, "2026-12-10".
     #[serde(default)]
     days: BTreeMap<String, Tally>,
+    /// Plays of each song by year ("2026"), then by URI, for the top lists.
+    #[serde(default)]
+    songs: BTreeMap<String, BTreeMap<String, Played>>,
+}
+
+/// One song's plays in a year.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Played {
+    pub title: String,
+    pub artist: String,
+    pub plays: u32,
 }
 
 /// The song playing now, as last seen.
@@ -94,18 +105,69 @@ impl Listening {
 
     /// One look at what plays: its URI and whether it plays. `today` is the
     /// local date ("2026-12-10").
-    pub fn look(&mut self, playing: Option<(&str, bool)>, today: &str) {
-        self.look_at(playing, today, Instant::now());
+    ///
+    /// True when the song just counted as played (it reached 30 seconds):
+    /// the caller then names it with [`Listening::credit`].
+    pub fn look(&mut self, playing: Option<(&str, bool)>, today: &str) -> bool {
+        self.look_at(playing, today, Instant::now())
     }
 
-    fn look_at(&mut self, playing: Option<(&str, bool)>, today: &str, now: Instant) {
+    /// Adds one play of a song to its year, for the top songs and artists.
+    pub fn credit(&mut self, today: &str, uri: &str, title: &str, artist: &str) {
+        let year = today.get(..4).unwrap_or(today).to_string();
+        let played = self
+            .saved
+            .songs
+            .entry(year)
+            .or_default()
+            .entry(uri.to_string())
+            .or_default();
+        played.title = title.to_string();
+        played.artist = artist.to_string();
+        played.plays = played.plays.saturating_add(1);
+        self.dirty = true;
+    }
+
+    /// The year's most played songs, most first.
+    pub fn top_songs(&self, today: &str, count: usize) -> Vec<Played> {
+        let year = today.get(..4).unwrap_or(today);
+        let mut songs: Vec<Played> = self
+            .saved
+            .songs
+            .get(year)
+            .map(|songs| songs.values().cloned().collect())
+            .unwrap_or_default();
+        songs.sort_by(|a, b| b.plays.cmp(&a.plays).then_with(|| a.title.cmp(&b.title)));
+        songs.truncate(count);
+        songs
+    }
+
+    /// The year's most played artists with their plays, most first.
+    pub fn top_artists(&self, today: &str, count: usize) -> Vec<(String, u32)> {
+        let year = today.get(..4).unwrap_or(today);
+        let mut plays: BTreeMap<&str, u32> = BTreeMap::new();
+        for song in self.saved.songs.get(year).into_iter().flat_map(BTreeMap::values) {
+            if !song.artist.is_empty() {
+                *plays.entry(song.artist.as_str()).or_default() += song.plays;
+            }
+        }
+        let mut artists: Vec<(String, u32)> = plays
+            .into_iter()
+            .map(|(artist, plays)| (artist.to_string(), plays))
+            .collect();
+        artists.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        artists.truncate(count);
+        artists
+    }
+
+    fn look_at(&mut self, playing: Option<(&str, bool)>, today: &str, now: Instant) -> bool {
         let step = self
             .last_look
             .map(|last| now.saturating_duration_since(last))
             .filter(|step| *step <= LONGEST_STEP);
         let Some((uri, true)) = playing else {
             self.last_look = None;
-            return;
+            return false;
         };
         self.last_look = Some(now);
         if self.song.as_ref().is_none_or(|song| song.uri != uri) {
@@ -116,26 +178,29 @@ impl Listening {
             });
         }
         let Some(step) = step else {
-            return;
+            return false;
         };
         let ms = step.as_millis() as u64;
         if ms == 0 {
-            return;
+            return false;
         }
         let day = self.saved.days.entry(today.to_string()).or_default();
         day.add_time(ms);
         self.saved.all.add_time(ms);
         self.session.add_time(ms);
+        let mut counted = false;
         if let Some(song) = &mut self.song {
             song.ms += ms;
             if !song.counted && song.ms >= COUNTS_AFTER_MS {
                 song.counted = true;
+                counted = true;
                 day.add_song();
                 self.saved.all.add_song();
                 self.session.add_song();
             }
         }
         self.dirty = true;
+        counted
     }
 
     pub fn session(&self) -> Tally {
@@ -254,6 +319,23 @@ mod tests {
         let woke = later + Duration::from_secs(3_600);
         listening.look_at(Some(("spotify:track:a", true)), "2026-12-10", woke);
         assert_eq!(listening.session().ms, 10_000);
+    }
+
+    #[test]
+    fn top_songs_and_artists_rank_by_plays() {
+        let mut listening = Listening::load(None);
+        for _ in 0..3 {
+            listening.credit("2026-12-10", "spotify:track:a", "No Blame", "Baby Keem");
+        }
+        listening.credit("2026-12-10", "spotify:track:b", "E85", "Don Toliver");
+        listening.credit("2026-12-10", "spotify:track:c", "ANGEL", "Don Toliver");
+        listening.credit("2025-01-01", "spotify:track:d", "Old", "Someone");
+        let songs = listening.top_songs("2026-12-11", 2);
+        assert_eq!(songs[0].title, "No Blame");
+        assert_eq!(songs[0].plays, 3);
+        assert_eq!(songs.len(), 2);
+        let artists = listening.top_artists("2026-12-11", 5);
+        assert_eq!(artists, [("Baby Keem".to_string(), 3), ("Don Toliver".to_string(), 2)]);
     }
 
     #[test]
