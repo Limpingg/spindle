@@ -80,6 +80,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
             shared_with: None,
             avatar: None,
             round: true,
+            edit: None,
         },
     );
     actions(app, ui, id, &view);

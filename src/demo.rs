@@ -13664,6 +13664,11 @@ mod tests {
     fn clicking_a_header_cover_enlarges_it_until_any_click_or_escape() {
         use egui::accesskit::{Action as AccessibleAction, Role};
         let (ctx, mut app) = accessible_app("cover-art");
+        // Spindle: the cover of a playlist of the listener's own opens Edit
+        // details (the next test), so this one looks at it as someone else.
+        if let Some(user) = &mut app.user {
+            user.id = "a-visitor".into();
+        }
         let open = |ctx: &egui::Context, app: &mut App| {
             let tree = accessible_frame(ctx, app, vec![]);
             let cover = accessible_node(&tree, "Enlarge cover", Role::Button);
@@ -13711,6 +13716,35 @@ mod tests {
                 .any(|(_, node)| node.label() == Some("Enlarge cover")),
             "Liked Songs has no artwork to enlarge"
         );
+        app.backend.shutdown();
+    }
+
+    /// Spindle: as in Spotify, the cover of the listener's own playlist
+    /// opens Edit details, where the picture and description change.
+    #[test]
+    fn the_cover_of_my_own_playlist_opens_edit_details() {
+        use egui::accesskit::{Action as AccessibleAction, Role};
+        let (ctx, mut app) = accessible_app("own-cover");
+        app.open(Page::Playlist("pl1".into()));
+        accessible_frame(&ctx, &mut app, vec![]);
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Enlarge cover")),
+            "the click edits, it does not enlarge"
+        );
+        let cover = accessible_node(&tree, "Choose photo", Role::Button);
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![accessible_action(cover, AccessibleAction::Click, None)],
+        );
+        let Some(Dialog::EditPlaylist { id, name, .. }) = &app.dialog else {
+            panic!("the cover opens Edit details: {:?}", app.dialog);
+        };
+        assert_eq!((id.as_str(), name.as_str()), ("pl1", "Late night focus"));
         app.backend.shutdown();
     }
 

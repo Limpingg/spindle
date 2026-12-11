@@ -194,6 +194,7 @@ fn show_hero(app: &mut App, ui: &mut egui::Ui, show: &Show, preview: Option<&Sho
             shared_with: None,
             avatar: None,
             round: false,
+            edit: None,
         },
     );
 }

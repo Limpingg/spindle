@@ -482,6 +482,7 @@ fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Optio
             shared_with: None,
             avatar: None,
             round: true,
+            edit: None,
         },
     );
 }

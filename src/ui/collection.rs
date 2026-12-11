@@ -42,6 +42,29 @@ pub(super) struct Hero<'a> {
     /// without an owner, an album or an artist say, draws nothing.
     pub avatar: Option<Avatar>,
     pub round: bool,
+    /// Spindle: the listener's own playlist, whose cover and title open
+    /// Edit details on a click, as in Spotify.
+    pub edit: Option<HeroEdit>,
+}
+
+/// Spindle: what Edit details starts from.
+pub(super) struct HeroEdit {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub public: Option<bool>,
+}
+
+impl HeroEdit {
+    fn dialog(&self) -> Dialog {
+        Dialog::EditPlaylist {
+            cover: Default::default(),
+            id: self.id.clone(),
+            name: self.name.clone(),
+            description: self.description.clone(),
+            public: self.public,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -115,15 +138,34 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 24.0;
         // Clicking the cover shows it enlarged (#586).
-        let enlarged = hero.images.enlarged.filter(|_| !hero.liked);
+        // Spindle: on the listener's own playlist the click edits instead.
+        let enlarged = hero
+            .images
+            .enlarged
+            .filter(|_| !hero.liked && hero.edit.is_none());
         let (rect, response) = ui.allocate_exact_size(
             Vec2::splat(cover_size),
-            if enlarged.is_some() {
+            if enlarged.is_some() || hero.edit.is_some() {
                 Sense::click()
             } else {
                 Sense::hover()
             },
         );
+        let choosing = hero.edit.is_some() && (response.hovered() || response.has_focus());
+        if let Some(edit) = &hero.edit {
+            let label = gettext(app.locale, "Choose photo");
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref())
+            });
+            theme::focus_ring(ui, &response);
+            if response
+                .clone()
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                app.actions.push(Action::ShowDialog(edit.dialog()));
+            }
+        }
         if let Some(url) = enlarged {
             let label = gettext(app.locale, "Enlarge cover");
             response.widget_info(|| {
@@ -160,6 +202,26 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
                 radius,
                 if hero.round { Icon::User } else { Icon::Music },
                 Some(app.backend.art()),
+            );
+        }
+        if choosing {
+            // Spindle: Spotify's pencil and "Choose photo" over the cover.
+            ui.painter()
+                .rect_filled(rect, 6.0, egui::Color32::from_black_alpha(170));
+            let centre = rect.center();
+            theme::paint_icon(
+                ui,
+                Icon::Pencil,
+                Rect::from_center_size(centre - Vec2::new(0.0, 14.0), Vec2::splat(44.0)),
+                44.0,
+                egui::Color32::WHITE,
+            );
+            ui.painter().text(
+                centre + Vec2::new(0.0, 30.0),
+                egui::Align2::CENTER_CENTER,
+                gettext(app.locale, "Choose photo"),
+                theme::medium(14.0),
+                egui::Color32::WHITE,
             );
         }
         // Spindle: the words sit on the cover's bottom edge, as in Spotify,
@@ -248,7 +310,18 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
                 }
                 size -= 6.0;
             }
-            theme::text(ui, hero.title, theme::bold(size), palette.text);
+            let title = theme::text(ui, hero.title, theme::bold(size), palette.text);
+            if let Some(edit) = &hero.edit {
+                // Spindle: the title opens Edit details too.
+                let title = title.interact(Sense::click());
+                if title
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(gettext(app.locale, "Edit details"))
+                    .clicked()
+                {
+                    app.actions.push(Action::ShowDialog(edit.dialog()));
+                }
+            }
             theme::text(ui, hero.kind.as_ref(), theme::semibold(14.0), palette.text);
             },
         );
@@ -3315,6 +3388,15 @@ fn playlist_hero<'a>(
             None => Avatar::Placeholder,
         },
     );
+    let edit = app
+        .user_id()
+        .is_some_and(|id| playlist.owned_by(id))
+        .then(|| HeroEdit {
+            id: playlist.id.clone(),
+            name: playlist.name.clone(),
+            description: playlist.description.clone().unwrap_or_default(),
+            public: playlist.public,
+        });
     hero(
         app,
         ui,
@@ -3335,6 +3417,7 @@ fn playlist_hero<'a>(
             shared_with,
             avatar,
             round: false,
+            edit,
         },
     );
 }
@@ -3476,6 +3559,7 @@ fn album_hero(
             shared_with: None,
             avatar: None,
             round: false,
+            edit: None,
         },
     );
 }
@@ -3565,6 +3649,7 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
             shared_with: None,
             avatar: None,
             round: false,
+            edit: None,
         },
     );
     let collection_uri = app
@@ -3968,6 +4053,7 @@ mod tests {
                                 shared_with: None,
                                 avatar: None,
                                 round: false,
+                                edit: None,
                             },
                         );
                     },

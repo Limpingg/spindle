@@ -640,6 +640,15 @@ better themes.
   commit the certificate's key: any app signed with it would read
   Spindle's saved sign-ins.
 
+## Edit details from the page (1.0.10, 2026-12-11)
+
+Nick did not know Spindle could change a playlist's cover and description:
+Edit details (name, description, cover, private) only sat in the playlist's
+menu. On his own playlists the page's cover now shows Spotify's pencil and
+"Choose photo" on hover and opens Edit details on a click, and so does the
+title (`collection::HeroEdit`, `Hero::edit`); other people's playlists keep
+Enlarge cover. Not seen on a real account.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's
