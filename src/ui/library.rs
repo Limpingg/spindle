@@ -200,19 +200,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
             );
         }
         _ => {
-            let episodes: Vec<_> = app
-                .library
-                .episodes
-                .items
-                .iter()
-                .map(|saved| saved.episode.clone())
-                .collect();
+            // Spindle: only the rows in view are copied, not every saved
+            // episode (description, pictures and show) on each frame.
+            let count = app.library.episodes.items.len();
             widgets::virtual_rows(
                 ui,
-                episodes.len(),
+                count,
                 super::show::EPISODE_ROW_HEIGHT,
                 |ui, index| {
-                    super::show::episode_row(app, ui, &episodes[index], None);
+                    let episode = app.library.episodes.items[index].episode.clone();
+                    super::show::episode_row(app, ui, &episode, None);
                 },
             );
             let list = &app.library.episodes;

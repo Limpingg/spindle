@@ -1163,7 +1163,11 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     );
     // Spindle: the song Next plays, as a second tooltip line. The button
     // keeps "Next" as its name for screen readers.
-    let next = match up_next(app, now) {
+    // Built only while the tooltip can show, not on every frame.
+    let next = match (next.hovered() || next.has_focus())
+        .then(|| up_next(app, now))
+        .flatten()
+    {
         Some(song) => next.on_hover_text(song),
         None => next,
     };
@@ -1451,11 +1455,15 @@ fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transpor
         egui::StrokeKind::Inside,
     );
     painter.galley(rect.min + padding, galley, colour);
-    response.on_hover_text(stream_detail(
-        app.locale,
-        stream,
-        app.settings.soloist_normalize,
-    ));
+    // Spindle: the words are put together when the tooltip shows, not on
+    // every frame Soloist plays.
+    response.on_hover_ui(|ui| {
+        ui.label(stream_detail(
+            app.locale,
+            stream,
+            app.settings.soloist_normalize,
+        ));
+    });
     false
 }
 

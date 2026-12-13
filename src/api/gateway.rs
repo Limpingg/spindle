@@ -392,7 +392,24 @@ impl ApiGateway {
                     }
                 }
             };
-            let _ = tokio::time::timeout(PERSONAL_VERDICT_WAIT, settled).await;
+            // One wait per sign-in round, not one per request: while the
+            // personal app stayed undecided (a network error on its check,
+            // retried for a minute) every page opened waited 5 s afresh.
+            static VERDICT_BY: std::sync::Mutex<Option<(u64, tokio::time::Instant)>> =
+                std::sync::Mutex::new(None);
+            let round = self.personal.state.borrow().0;
+            let by = {
+                let mut held = VERDICT_BY.lock().unwrap_or_else(|p| p.into_inner());
+                match *held {
+                    Some((of, by)) if of == round => by,
+                    _ => {
+                        let by = tokio::time::Instant::now() + PERSONAL_VERDICT_WAIT;
+                        *held = Some((round, by));
+                        by
+                    }
+                }
+            };
+            let _ = tokio::time::timeout_at(by, settled).await;
         }
         // The counters remember a sign-out even if a new sign-in becomes
         // ready before a waiting request wakes up.

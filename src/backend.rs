@@ -980,7 +980,9 @@ pub enum Command {
     /// Spindle: reads the running Jam for who is in it, never starting one.
     CheckJam,
     /// Spindle: a reconnect after the computer woke.
-    WakeReconnect,
+    /// Spindle: new HTTP connections after a wake, and the playback
+    /// session reconnected when the flag says it was up.
+    WakeReconnect(bool),
     /// Spindle: a person's profile page, by user id.
     Profile(String),
     /// Read Spotify's play counts for an album's songs or an artist's
@@ -2885,6 +2887,14 @@ impl Worker {
                     }
                 }
                 Command::NetworkStatus(reachable) => {
+                    // Spindle: a network that came back (another Wi-Fi, a
+                    // VPN) leaves the pooled connections on the old route.
+                    if reachable && !self.network_reachable {
+                        if let Ok(client) = crate::http::build_client(&self.engine_config.proxy) {
+                            self.http.replace(client);
+                        }
+                        crate::http::forget_collection_client();
+                    }
                     self.network_reachable = reachable;
                     self.emit(Event::NetworkStatus(reachable));
                     if !reachable {
@@ -2926,7 +2936,7 @@ impl Worker {
                 // Spindle: drops from before the computer slept say nothing
                 // about the connection now, so a wake starts the count over
                 // (three lid opens would otherwise end local playback).
-                Command::WakeReconnect => {
+                Command::WakeReconnect(engine) => {
                     // Spindle: connections pooled before the sleep are dead,
                     // and the pool's idle timer does not count time asleep,
                     // so the first reads after a wake could hang on them for
@@ -2935,8 +2945,10 @@ impl Worker {
                         self.http.replace(client);
                     }
                     crate::http::forget_collection_client();
-                    self.reconnects.clear();
-                    self.reconnect_engine();
+                    if engine {
+                        self.reconnects.clear();
+                        self.reconnect_engine();
+                    }
                 }
                 Command::PlaybackStalled => self.on_playback_stalled(),
                 Command::StalledSessionCheck { attempt } => self.check_stalled_session(attempt),
@@ -5641,7 +5653,13 @@ impl Worker {
                     failed => {
                         match failed {
                             Ok(Err(error)) => log::warn!("session search failed, using the Web API: {error:#}"),
-                            _ => log::warn!("session search timed out, using the Web API"),
+                            _ => {
+                                // Spindle: the search was cut off before
+                                // it could note its own failure; without
+                                // this every search waited 10 s again.
+                                crate::session_search::back_off(30);
+                                log::warn!("session search timed out, using the Web API");
+                            }
                         }
                         let _ = commands.send(Command::WebSearch { query, serial });
                     }
@@ -7034,7 +7052,18 @@ async fn over_session(
                 session_reads::playlist(session, id).await,
             )?)),
             SessionRead::Rows { id, offset } => SessionAnswer::Rows(settle(
-                session_reads::items(session, id, offset, PLAYLIST_PAGE_SIZE).await,
+                // Spindle: the first page stays small so it shows at once;
+                // later ones are four times the size. 50 is the Web API's
+                // limit, not the session's, and a 732 song list took 15
+                // pages (30 round trips, one after another) to load in
+                // full where 5 will do.
+                session_reads::items(
+                    session,
+                    id,
+                    offset,
+                    if offset == 0 { PLAYLIST_PAGE_SIZE } else { PLAYLIST_PAGE_SIZE * 4 },
+                )
+                .await,
             )?),
             SessionRead::Sample { id, offset } => SessionAnswer::Rows(settle(
                 session_reads::sample(session, id, offset, PLAYLIST_PAGE_SIZE).await,

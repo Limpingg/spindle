@@ -522,8 +522,22 @@ fn playlist_cards(app: &mut App, ui: &mut egui::Ui, menu: &str, playlists: &[Pla
 
 fn recently_played(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let history = match app.home.recently_played.clone() {
-        Loadable::Loaded(history) => history,
+    // Spindle: the sixteen cards shown are copied, not all fifty plays
+    // with their songs on each frame.
+    let mut seen = std::collections::HashSet::new();
+    let tracks: Vec<_> = match &app.home.recently_played {
+        Loadable::Loaded(history) => history
+            .iter()
+            .filter(|entry| {
+                entry
+                    .track
+                    .id
+                    .as_ref()
+                    .is_some_and(|id| seen.insert(id.clone()))
+            })
+            .take(16)
+            .cloned()
+            .collect(),
         Loadable::Loading | Loadable::NotLoaded => {
             widgets::shelf(
                 ui,
@@ -535,6 +549,7 @@ fn recently_played(app: &mut App, ui: &mut egui::Ui) {
             return;
         }
         Loadable::Failed(message) => {
+            let message = message.clone();
             widgets::shelf(
                 ui,
                 &palette,
@@ -547,18 +562,6 @@ fn recently_played(app: &mut App, ui: &mut egui::Ui) {
             return;
         }
     };
-    let mut seen = std::collections::HashSet::new();
-    let tracks: Vec<_> = history
-        .into_iter()
-        .filter(|entry| {
-            entry
-                .track
-                .id
-                .as_ref()
-                .is_some_and(|id| seen.insert(id.clone()))
-        })
-        .take(16)
-        .collect();
     if tracks.is_empty() {
         return;
     }
@@ -669,7 +672,8 @@ pub(crate) fn podcast_episodes(
         }
     }
     for group in [&mut continuing, &mut new] {
-        group.sort_by_key(|(_, episode, _)| std::cmp::Reverse(released(episode)));
+        // Spindle: each date is read once, not at every comparison.
+        group.sort_by_cached_key(|(_, episode, _)| std::cmp::Reverse(released(episode)));
     }
     let mut seen = std::collections::HashSet::new();
     continuing

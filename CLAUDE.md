@@ -211,8 +211,8 @@ Needs the PipeWire and ALSA headers only to run the test suite on Linux:
   sets SPINDLE_VERSION); installer/Cargo.toml's own version is 0.0.0 and
   never bumped. Uninstall deletes the updater's .spindle-update-* staging
   folders and removes itself through a batch file in the temp folder.
-- Friends: polled every 15 s with the panel open and every 45 s with it
-  closed while the session is up, refreshed the moment the session comes
+- Friends: polled every 15 s with the panel open (and, until 1.0.15, every
+  45 s with it closed while the session is up), refreshed the moment the session comes
   up or back. A read the session's end cut short now answers with a
   failure; before, `friends_in_flight` stayed set forever and the panel
   never refreshed again after a reconnect.
@@ -730,6 +730,81 @@ written every minute, settings search missing Spindle's Appearance rows,
 "You's Jam" for an account with no display name, the bare switch in
 Listening stats, Keep this cover with nothing playing. None of this was
 measured or seen on a screen: tests and a Windows build only.
+
+## Fifty reviewers on networking and speed (1.0.15, 2026-12-13)
+
+Nick asked for 50 Opus agents on networking and performance. Fifty read
+only reviewers, one slice of the code each (20 at a time is the limit);
+about 40 had findings. Built:
+- Requests that no longer go out: the library is not listed a second time
+  at each start when the shared app gave it (`reread_playlists_over_session`
+  checks `shared_grant`); the playlist tree is read again after 120 s away,
+  not 5 (`ROOTLIST_REFRESH`); friends are polled only with the panel open;
+  a Soloist song change sends one queue read, not two; Recommendations are
+  not fetched with their shelf hidden; a rate limit longer than the 30 s
+  cap is not retried three times into the same ban (api/client.rs
+  `beyond_cap`); a receiver being activated is asked after once a second,
+  not once per answer; a Soloist that never lists is asked after every
+  30 s behind a game, not 12; `session_reads::user_profile` keeps names
+  and pictures for the run (2000 at most).
+- Faster answers: idle connections live 90 s, not 30 (`http.rs`; wake has
+  its own fix); six cover downloads at a time (`DOWNLOADS` in
+  `fetch_once`); session playlist pages after the first are 200 rows
+  (backend.rs, `PLAYLIST_PAGE_SIZE * 4`); session search asks for its
+  three tokens together, remembers which bearer and variables answered,
+  keeps its grant token's expiry by the wall clock, and backs off 30 s
+  when the backend's 10 s limit cuts it off (`session_search::back_off`);
+  `client_for` waits for the personal app's verdict once per sign-in
+  round, not once per request.
+- Wake and network: `Command::WakeReconnect(bool)` always makes new HTTP
+  clients and reconnects the session only when it was up;
+  `NetworkStatus(true)` after an outage makes new clients too.
+- Wakeups: hidden or in the tray, `next_pass` no longer runs every second
+  while music plays (`playing && !quiet()`, with `song_end` as its own
+  deadline for the poll at the end of a remote song); `tick_deadline` had
+  a deadline for a daily update check `tick` never makes, which woke an
+  app open over 24 h every 4 s for good; eviction asks for no wake of its
+  own while quiet; the launch update check waits 15 s; Settings measures
+  storage every 60 s, not 5; a missing background picture file is not
+  retried every 3 s; lyrics ask for no frames while quiet (`quiet` is
+  `pub(crate)`).
+- Per frame and per pass: `background_frame` works the playing song out
+  once (`refresh_frame_now` after `apply_actions`, cleared at the end);
+  `current_track_uri` copies only the address; search results and the
+  friends list are taken out for the drawing and put back, the profile
+  view is an `Arc`, Home's Recently played copies its 16 cards, saved
+  episodes copy only rows in view, the queue's Save check builds no list,
+  the Jam QR code is kept per link, tooltips for Next and the format badge
+  are built on hover, the media cover is looked for on disk every 2 s at
+  most (`media_art_miss`), Listening stats sorts by reference.
+- Memory and disk: a window hidden 60 s also lets the softened covers and
+  both backdrops go; the memory saver holds 32 softened covers; a
+  backdrop is never enlarged before its blur; the cover folder on disk is
+  trimmed to 256 MB at each start (`prune_art_cache`); listening.json is
+  saved every 5 minutes and at suspend; Soloist's output is not redacted
+  once its log file is full; the system font scan starts on a thread
+  before the window is made (entrypoint.rs).
+Tried and taken back because upstream tests guard the old behaviour: a
+slower poll while a phone plays and nobody looks, and a wait before a
+failed Home refresh is tried again.
+Reported and not built: Soloist's native audio is off in every release
+(`--no-default-features` drops `soloist-native-audio` along with
+MilkDrop: no Mac Soloist EQ or volume fader, no Windows visualizers;
+adding `--features soloist-native-audio` to spindle-release.yml was never
+built with zig, ask Nick); the remembered account could sign in before
+/me answers; Home and library snapshots are written with fsync on the
+backend's command loop (account_cache.rs); the Web API token refresh can
+lose a rotated token when a search is aborted mid refresh, and holds its
+lock for a slow refresh (api/client.rs); Jam could ride on the dealer's
+`social-connect/v2/session_update` push; the sidebar list is rebuilt
+every frame and warms softened covers for every row; artist pages wait
+for the header before asking for top songs; EP checks run one at a time;
+the personal app's quota refusal is not remembered; lyrics and picked
+songs are copied per frame; `play: sound after` is never logged for
+Soloist plays; `ArtistListeners` is dead code; fat LTO and
+`target-cpu=x86-64-v2`; the Connect output list can stay on "Finding
+audio outputs" after a restart; Save log reads on the UI thread.
+None of it measured or seen on a screen: tests and a Windows build only.
 
 ## Edit details from the page (1.0.10, 2026-12-11)
 

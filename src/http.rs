@@ -119,10 +119,13 @@ fn client_builder(proxy: &ProxyConfig) -> Result<reqwest::ClientBuilder, String>
             // Spindle: after the PC wakes, pooled connections are dead.
             // Without these a read sat on one until the 30 s timeout: give
             // up on a connection that cannot be made in 8 s, probe idle
-            // ones, and drop any left unused for 30 s.
+            // ones. Idle ones are kept 90 s (reqwest's own default): at
+            // 30 s every pause in browsing paid a new handshake, and a wake
+            // now gets a new client (`WakeReconnect`), which is what the
+            // short limit was for.
             .connect_timeout(Duration::from_secs(8))
             .tcp_keepalive(Duration::from_secs(30))
-            .pool_idle_timeout(Duration::from_secs(30)),
+            .pool_idle_timeout(Duration::from_secs(90)),
         proxy,
     )
 }

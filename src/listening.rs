@@ -17,7 +17,7 @@ const COUNTS_AFTER_MS: u64 = 30_000;
 /// tray's longest sleep), and a longer gap is a computer that slept.
 const LONGEST_STEP: Duration = Duration::from_secs(35);
 /// How often a changed count is written to disk.
-const SAVE_EVERY: Duration = Duration::from_secs(60);
+const SAVE_EVERY: Duration = Duration::from_secs(300);
 
 /// Songs and play time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,15 +131,16 @@ impl Listening {
     /// The year's most played songs, most first.
     pub fn top_songs(&self, today: &str, count: usize) -> Vec<Played> {
         let year = today.get(..4).unwrap_or(today);
-        let mut songs: Vec<Played> = self
+        // Sorted by reference: only the few shown are copied, on each
+        // frame the stats are open.
+        let mut songs: Vec<&Played> = self
             .saved
             .songs
             .get(year)
-            .map(|songs| songs.values().cloned().collect())
+            .map(|songs| songs.values().collect())
             .unwrap_or_default();
         songs.sort_by(|a, b| b.plays.cmp(&a.plays).then_with(|| a.title.cmp(&b.title)));
-        songs.truncate(count);
-        songs
+        songs.into_iter().take(count).cloned().collect()
     }
 
     /// The year's most played artists with their plays, most first.
@@ -151,13 +152,13 @@ impl Listening {
                 *plays.entry(song.artist.as_str()).or_default() += song.plays;
             }
         }
-        let mut artists: Vec<(String, u32)> = plays
-            .into_iter()
-            .map(|(artist, plays)| (artist.to_string(), plays))
-            .collect();
-        artists.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        artists.truncate(count);
+        let mut artists: Vec<(&str, u32)> = plays.into_iter().collect();
+        artists.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
         artists
+            .into_iter()
+            .take(count)
+            .map(|(artist, plays)| (artist.to_string(), plays))
+            .collect()
     }
 
     fn look_at(&mut self, playing: Option<(&str, bool)>, today: &str, now: Instant) -> bool {

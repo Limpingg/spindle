@@ -76,7 +76,9 @@ const PLAYLISTS_RETRY: Duration = Duration::from_secs(60);
 /// so fast answers never flash it.
 const BACKGROUND_QUIET: Duration = Duration::from_secs(1);
 /// How often coming back to the window reads the playlist tree again.
-const ROOTLIST_REFRESH: Duration = Duration::from_secs(5);
+// Spindle: two minutes, not 5 s. Every return to the window (each alt-tab
+// from a game) read the whole playlist tree again.
+const ROOTLIST_REFRESH: Duration = Duration::from_secs(120);
 /// How far into a song Previous restarts it rather than stepping back,
 /// matching what librespot does during playback.
 const RESTART_BEFORE_PREVIOUS: u32 = 3_000;
@@ -463,6 +465,8 @@ pub struct App {
     /// from. Finding the file touches the disk and the controls are synced
     /// every frame, so the answer is kept until the artwork changes.
     media_art: Option<(String, PathBuf)>,
+    /// Spindle: the cover last looked for on disk and not found, and when.
+    media_art_miss: Option<(String, Instant)>,
     tray: Option<fastframe_tray::Tray>,
     /// A hidden start's deadline for a panel to show the tray item: a start
     /// at login can beat the desktop's tray host, and without one by then
@@ -1022,7 +1026,7 @@ pub struct App {
     /// Spindle: the command whose key the shortcuts editor waits for.
     pub(crate) capturing_key: Option<&'static str>,
     /// Spindle: profile pages by user id.
-    pub(crate) profiles: HashMap<String, Loadable<crate::session_reads::ProfileView>>,
+    pub(crate) profiles: HashMap<String, Loadable<std::sync::Arc<crate::session_reads::ProfileView>>>,
     /// Spindle: the device the Jam was started on (Soloist's), for ending it.
     jam_device: Option<String>,
     /// Spindle: when the Jam's people were last asked for, and whether that
@@ -1431,6 +1435,7 @@ impl App {
             #[cfg(target_os = "linux")]
             system_appearance,
             media_art: None,
+            media_art_miss: None,
             tray,
             tray_wait: None,
             autostart: None,
@@ -2374,7 +2379,12 @@ impl App {
         {
             return Some(intent.uri.clone());
         }
-        self.now_playing().map(|now| now.uri)
+        // Spindle: asked twice for every row drawn: only the address is
+        // copied, not the whole song.
+        match &self.frame_now {
+            Some(now) => Some(now.uri.clone()),
+            None => self.now_playing().map(|now| now.uri),
+        }
     }
 
     /// Whether a row holding `uri` may show as the current song. A song
@@ -3465,7 +3475,9 @@ impl App {
                     let shown = matches!(self.profiles.get(&id), Some(Loadable::Loaded(_)));
                     match result {
                         Ok(view) => {
-                            self.profiles.insert(id, Loadable::Loaded(view));
+                            // Shared, so the page takes it each frame
+                            // without a copy of every list in it.
+                            self.profiles.insert(id, Loadable::Loaded(std::sync::Arc::new(view)));
                         }
                         // A reread that failed keeps the page it had.
                         Err(error) if !shown => {
@@ -4108,7 +4120,12 @@ impl App {
     /// personal app lists only part of the library (#1500).
     fn reread_playlists_over_session(&mut self) {
         if self.is_connected()
-            && (self.playlists_unsettled() || !self.library.playlists_over_session)
+            // Spindle: a list the shared app already gave is whole; only a
+            // personal app's list is partial and worth reading again. The
+            // second read threw the first away and asked for every page
+            // again at each start.
+            && (self.playlists_unsettled()
+                || (!self.library.playlists_over_session && !self.shared_grant))
         {
             self.load_playlists();
         }
@@ -4976,9 +4993,12 @@ impl App {
         if let Some(url) = now.art_small.or(now.art_url) {
             self.tint_for(Some(&url));
         }
-        if matches!(self.page(), Page::Queue)
+        // Spindle: not for Soloist's own songs. Its change event has
+        // already sent this read, and a second one threw the first away.
+        if (matches!(self.page(), Page::Queue)
             || self.show_queue_panel
-            || (self.settings.winamp_window && self.settings.playlist_open)
+            || (self.settings.winamp_window && self.settings.playlist_open))
+            && !self.targets_own_soloist()
         {
             self.refresh_queue(true);
         }
@@ -5194,6 +5214,8 @@ impl App {
             && !self.offline
             && !self.downloads_wait()
             && self.last_update_check.is_none()
+            // Not in the first seconds, beside sign-in and the first pages.
+            && (cfg!(test) || crate::timeline::since_start_ms() > 15_000)
         {
             self.check_for_updates(false);
         }
@@ -5263,6 +5285,10 @@ impl App {
             let awaited = self.soloist_device_awaited();
             let fresh = if self.soloist_device_retry_soon() {
                 SOLOIST_DEVICE_RETRY
+            } else if awaited && self.quiet() {
+                // Spindle: a Soloist that never shows is not asked after
+                // every 12 s for a whole gaming session.
+                REMOTE_POLL_UNSEEN
             } else {
                 DEVICES_FRESH
             };
@@ -5285,11 +5311,11 @@ impl App {
             {
                 self.refresh_queue(false);
             }
-            // Spindle: friends are read whenever the session is up, not only
-            // with the panel open, so the panel never opens on a stale list.
-            // Not behind a game or in the tray: the first pass after shows
-            // a list older than the poll and reads it then.
-            if (self.show_friends_panel || self.local_ready)
+            // Spindle: not behind a game or in the tray: the first pass
+            // after shows a list older than the poll and reads it then.
+            // Since 1.0.15 only with the panel open: nothing else shows the
+            // list, and opening the panel with an old one reads it at once.
+            if self.show_friends_panel
                 && !self.friends_in_flight
                 && !self.quiet()
             {
@@ -6596,6 +6622,11 @@ impl App {
         if self.unseen.release_now(unseen) {
             log::info!("memory saver: window unseen, letting artwork go");
             self.backend.art().release_all(ctx);
+            // The softened covers (up to 16 MB) and the two backdrops are
+            // held apart from the artwork and go too.
+            self.softened_covers.release();
+            self.page_backdrop = crate::images::LyricsBackdrop::page();
+            self.lyrics_backdrop = Default::default();
             self.evict_stale_pages();
             crate::lean::return_memory();
         } else if let Some(due) = self.unseen.due_in() {
@@ -6994,6 +7025,15 @@ impl App {
         {
             return Some(file.clone());
         }
+        // Spindle: a cover not on disk yet is looked for every 2 s, not on
+        // every pass: on a metered connection or after a failed download
+        // that was a disk lookup per frame for the whole song.
+        if let Some((missed, at)) = &self.media_art_miss
+            && missed == url
+            && at.elapsed() < Duration::from_secs(2)
+        {
+            return None;
+        }
         match self.backend.art().cached_file(url) {
             Some(file) => {
                 self.media_art = Some((url.to_owned(), file.clone()));
@@ -7005,6 +7045,7 @@ impl App {
                 if local || !self.metered() {
                     self.backend.art().prefetch(ctx, url);
                 }
+                self.media_art_miss = Some((url.to_owned(), Instant::now()));
                 None
             }
         }
@@ -7105,7 +7146,8 @@ impl App {
         });
         // Episodes cannot go in a playlist: no add item for them.
         let last = self
-            .now_playing_item()
+            .now_playing()
+            .filter(|now| !now.is_episode)
             .and_then(|_| self.last_playlist())
             .map(|(_, name)| name);
         let wanted = song.map(|song| (song, last));
@@ -9717,7 +9759,11 @@ impl App {
                             } else if since.elapsed() > Duration::from_secs(20) {
                                 self.pending_transfer_to = None;
                             } else {
-                                self.devices_fetched_at = None;
+                                // Spindle: again in a second, not at once:
+                                // cleared, each answer sent the next read
+                                // for the 20 s a receiver takes to show.
+                                self.devices_fetched_at = Instant::now()
+                                    .checked_sub(DEVICES_FRESH - SOLOIST_DEVICE_RETRY);
                             }
                         }
                         if let Some(selected) = &self.selected_device
@@ -10004,7 +10050,9 @@ impl App {
                                 {
                                     self.home.recommendations = Loadable::Loaded(Vec::new());
                                 }
-                            } else if generation == self.home.generation {
+                            } else if generation == self.home.generation
+                                && self.settings.home.recommendations.visible
+                            {
                                 if self.home.recommendations.get().is_none() {
                                     self.home.recommendations = Loadable::Loading;
                                 }
@@ -16386,6 +16434,10 @@ impl App {
             self.sync_milkdrop_pane(ctx);
         }
         self.apply_actions(ctx);
+        // Spindle: the playing song is worked out once for the rest of the
+        // pass (nothing below changes playback), not by each of the ten
+        // or so askers.
+        self.refresh_frame_now();
         self.sync_media_controls(ctx);
         self.sync_window_title(ctx);
         self.remember_geometry(ctx);
@@ -16398,6 +16450,7 @@ impl App {
         let close_requested = ctx.input(|input| input.viewport().close_requested());
         self.note_close_request(close_requested, self.hides_to_tray());
         self.schedule_next_pass(ctx);
+        self.frame_now = None;
     }
 
     /// Closing the window keeps the process running in the tray when the
@@ -16579,6 +16632,8 @@ impl App {
             use crate::power::Event;
             match event {
                 Event::Suspending(ack) | Event::EndingSession(ack) => {
+                    // Spindle: the listening counts too.
+                    self.count_listening(true);
                     self.save_state();
                     self.plays.save(&self.files, &self.dirs.history_file());
                     // The system may stop for good after this: the writes
@@ -16620,9 +16675,9 @@ impl App {
             return;
         }
         log::info!("wake: {why}; reconnecting the Spotify session");
-        if self.local_ready {
-            self.backend.send(Command::WakeReconnect);
-        }
+        // New connections every time; the playback session only when it
+        // was up.
+        self.backend.send(Command::WakeReconnect(self.local_ready));
         self.refresh_devices();
         self.poll_remote(true);
     }
@@ -16657,7 +16712,7 @@ impl App {
     /// to run again, if any of them does.
     /// Spindle: nobody is looking: behind a fullscreen game, hidden, or in
     /// the tray. Reads that only keep panels fresh wait until someone is.
-    fn quiet(&self) -> bool {
+    pub(crate) fn quiet(&self) -> bool {
         self.game_covered || self.budget == crate::power::Budget::Background
     }
 
@@ -16673,8 +16728,16 @@ impl App {
         // Spindle: nobody sees the progress bar behind a fullscreen game.
         let playing = self
             .now_playing()
-            .is_some_and(|now| now.playing && !self.game_covered)
+            .is_some_and(|now| now.playing && !self.quiet())
             .then_some(progress);
+        // Spindle: hidden or in the tray, nothing needs a pass a second
+        // (the system's media controls move their own bar, the sleep timer
+        // asks for its own looks). The one thing that pass did was reach
+        // the poll at the end of a song on another device, so that gets
+        // its own deadline.
+        let song_end = self
+            .remote_song_end()
+            .map(|end| (self.remote_polled_at + end).saturating_duration_since(Instant::now()));
         let pending = self
             .any_play_pending()
             .then_some(Duration::from_millis(120));
@@ -16711,7 +16774,7 @@ impl App {
         // (`sync_power`, every 2 s) gets one, and the progress bar moves
         // again as soon as the game is gone.
         let covered = self.game_covered.then_some(Duration::from_secs(2));
-        [playing, pending, polling, timers, pushed, soloist, covered]
+        [playing, pending, polling, timers, pushed, soloist, covered, song_end]
             .into_iter()
             .flatten()
             .min()
@@ -16734,11 +16797,17 @@ impl App {
         if self.now_playing().is_some_and(|now| now.playing) {
             deadlines.push(self.last_session_save + SESSION_REFRESH);
         }
-        if self.eviction_owed {
+        // Spindle: not a wake of its own while nobody looks; the next
+        // pass that comes anyway does it.
+        if self.eviction_owed && !self.quiet() {
             deadlines.push(self.last_eviction + EVICT_EVERY);
         }
         // A check or a download on its way wakes the app when it answers.
+        // Spindle: one check per launch (`tick`), so only the first has a
+        // deadline. With one for a check a day later that `tick` never
+        // makes, an app open over 24 h woke every 4 s for good.
         if self.settings.check_for_updates
+            && self.last_update_check.is_none()
             && !self.offline
             && !self.downloads_wait()
             && !self.update_checking

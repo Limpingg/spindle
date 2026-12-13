@@ -692,6 +692,10 @@ impl ApiClient {
                 // A rejected queue append is safe to retry. Keep its place
                 // in the write lock and honor the full server-requested wait.
                 // Other requests retain their existing bounded retry policy.
+                // Spindle: a wait longer than the cap cannot be over when
+                // the retry goes out, so the retries only add rate limit
+                // hits and hold the caller for a minute and a half.
+                let beyond_cap = !queue_write && wait > MAX_RETRY_AFTER;
                 let wait = if queue_write {
                     wait
                 } else {
@@ -706,7 +710,7 @@ impl ApiClient {
                 );
                 drop(permit);
                 self.extend_cooldown(wait).await;
-                if !queue_write && (attempt > RATE_LIMIT_RETRIES || is_impatient()) {
+                if !queue_write && (beyond_cap || attempt > RATE_LIMIT_RETRIES || is_impatient()) {
                     return Err(ApiError::RateLimited);
                 }
                 continue;

@@ -1248,13 +1248,35 @@ pub struct UserProfile {
 /// The profile behind a user id, from the view Spotify's own clients read;
 /// `None` when nothing answers.
 pub async fn user_profile(session: &Session, user_id: &str) -> Option<UserProfile> {
+    // Spindle: a name and picture found once are kept for the run. The
+    // library list asked for every playlist owner again at each read, and
+    // playlist headers, name lookups and the friends feed asked for the
+    // same people besides. A changed name shows after a restart.
+    static KNOWN: std::sync::Mutex<Option<std::collections::HashMap<String, UserProfile>>> =
+        std::sync::Mutex::new(None);
+    if let Some(profile) = KNOWN
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .and_then(|known| known.get(user_id))
+        .cloned()
+    {
+        return Some(profile);
+    }
     let bytes = session
         .spclient()
         .get_user_profile(user_id, Some(0), Some(0))
         .await
         .ok()?;
     let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    Some(profile_from_json(&json))
+    let profile = profile_from_json(&json);
+    let mut known = KNOWN.lock().unwrap_or_else(|p| p.into_inner());
+    let known = known.get_or_insert_with(Default::default);
+    if known.len() >= 2000 {
+        known.clear();
+    }
+    known.insert(user_id.to_string(), profile.clone());
+    Some(profile)
 }
 
 /// Spindle: one entry on a profile page: a playlist, an artist or a person.

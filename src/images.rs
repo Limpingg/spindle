@@ -172,6 +172,12 @@ pub struct ArtLoader {
 impl ArtLoader {
     pub fn new(http: impl Into<Http>, runtime: tokio::runtime::Handle, cache_dir: PathBuf) -> Self {
         let _ = std::fs::create_dir_all(&cache_dir);
+        // Spindle: nothing ever trimmed the covers on disk. Once at each
+        // start, off the UI thread, the oldest go until 256 MB remain.
+        {
+            let folder = cache_dir.clone();
+            runtime.spawn_blocking(move || prune_art_cache(&folder, 256 << 20));
+        }
         Self {
             inner: Arc::new(Inner {
                 entries: Mutex::new(HashMap::new()),
@@ -580,6 +586,11 @@ impl Inner {
                 // Read before asking: a discard while the request is out may
                 // be of the same bad bytes this response brings.
                 let discarded = self.discarded(url);
+                // Spindle: six downloads at a time. A grid of new covers
+                // used to start one request each at once, and with no
+                // connection open yet that was a handshake per cover.
+                static DOWNLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+                let _turn = DOWNLOADS.acquire().await.map_err(|error| error.to_string())?;
                 let mut response = self
                     .http
                     .client()?
@@ -833,6 +844,45 @@ impl BytesLoader for ArtLoader {
     }
 }
 
+/// Spindle: deletes what a crash left half written, then the covers
+/// downloaded longest ago, until the folder holds `limit` bytes at most.
+fn prune_art_cache(folder: &std::path::Path, limit: u64) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let mut files = Vec::new();
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let used = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if path.extension().is_some_and(|extension| extension == "part") {
+            // One being written right now is left alone.
+            if used.elapsed().is_ok_and(|age| age > Duration::from_secs(3600)) {
+                let _ = std::fs::remove_file(&path);
+            }
+            continue;
+        }
+        total += meta.len();
+        files.push((used, meta.len(), path));
+    }
+    if total <= limit {
+        return;
+    }
+    files.sort_by_key(|(used, _, _)| *used);
+    for (_, size, path) in files {
+        if total <= limit {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total -= size;
+        }
+    }
+}
+
 /// The most colours [`art_palette`] reads from one cover.
 const PALETTE_COLOURS: usize = 4;
 /// The share of a cover a colour must hold, by the weight that favours vivid
@@ -958,6 +1008,17 @@ const COVER_BLUR: f32 = 1.5;
 /// Softened covers held at once, for library artwork seen recently.
 const HELD_COVERS: usize = 64;
 
+/// Spindle: half as many under the memory saver. Not fewer: the sidebar
+/// asks for every row in view, and a limit under that count would make and
+/// drop the same covers in a loop.
+fn held_covers() -> usize {
+    if LEAN.load(std::sync::atomic::Ordering::Relaxed) {
+        HELD_COVERS / 2
+    } else {
+        HELD_COVERS
+    }
+}
+
 #[derive(Default)]
 pub struct LyricsBackdrop {
     uri: Option<String>,
@@ -1062,9 +1123,15 @@ impl LyricsBackdrop {
                 }
                 Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
-                    self.requested = false;
-                    self.retry_at = Some(Instant::now() + BACKDROP_RETRY);
-                    ctx.request_repaint_after(BACKDROP_RETRY);
+                    // Spindle: a picture file of the listener's own that
+                    // is gone stays gone; asking every 3 s redrew the
+                    // window for ever.
+                    let own = self.uri.as_deref().is_some_and(|uri| uri.starts_with(OWN_PICTURE));
+                    self.requested = own;
+                    if !own {
+                        self.retry_at = Some(Instant::now() + BACKDROP_RETRY);
+                        ctx.request_repaint_after(BACKDROP_RETRY);
+                    }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -1094,6 +1161,14 @@ struct SoftenedCover {
 /// A softened cover, `None` when the artwork could not be decoded, or why it
 /// could not be read for now.
 type SoftenedResult = (String, Result<Option<egui::ColorImage>, String>);
+
+impl SoftenedCovers {
+    /// Spindle: lets every softened cover go (a window hidden for a
+    /// minute); each is made again when its row or page next shows.
+    pub fn release(&mut self) {
+        self.textures.clear();
+    }
+}
 
 pub struct SoftenedCovers {
     textures: HashMap<String, SoftenedCover>,
@@ -1133,7 +1208,7 @@ impl SoftenedCovers {
                 }
             };
             if let Some(image) = image {
-                if self.textures.len() >= HELD_COVERS
+                if self.textures.len() >= held_covers()
                     && let Some(oldest) = self
                         .textures
                         .iter()
@@ -1218,7 +1293,12 @@ fn backdrop_image(bytes: &[u8], side: u32, sigma: f32) -> Option<egui::ColorImag
     if side == 256 {
         return blurred_background(bytes, sigma);
     }
-    let image = decode(bytes).ok()?.thumbnail(side, side);
+    let image = decode(bytes).ok()?;
+    // Spindle: never enlarged first. A 640 px cover asked for at 900 was
+    // blown up before the blur, which doubled the work and the texture
+    // for a picture the screen stretches just as well.
+    let side = side.min(image.width().max(image.height()));
+    let image = image.thumbnail(side, side);
     let image = if sigma > 0.0 { image.blur(sigma) } else { image }.to_rgba8();
     Some(egui::ColorImage::from_rgba_unmultiplied(
         [image.width() as usize, image.height() as usize],
@@ -2387,6 +2467,32 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Spindle: the cover folder is cut back to its limit, oldest first,
+    /// and a half written file from a crash goes while a new one stays.
+    #[test]
+    fn the_cover_cache_on_disk_is_trimmed_to_its_limit() {
+        let folder = std::env::temp_dir().join(format!("spindle-art-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(7200);
+        for (name, age) in [("a", 300u64), ("b", 200), ("c", 100)] {
+            let path = folder.join(name);
+            std::fs::write(&path, vec![0u8; 1000]).unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(std::time::SystemTime::now() - Duration::from_secs(age)).unwrap();
+        }
+        std::fs::write(folder.join("x.1-1.part"), b"half").unwrap();
+        let stale = folder.join("y.1-2.part");
+        std::fs::write(&stale, b"half").unwrap();
+        std::fs::File::options().write(true).open(&stale).unwrap().set_modified(old).unwrap();
+        prune_art_cache(&folder, 2000);
+        assert!(!folder.join("a").exists(), "the oldest cover goes");
+        assert!(folder.join("b").exists() && folder.join("c").exists());
+        assert!(folder.join("x.1-1.part").exists(), "one being written stays");
+        assert!(!stale.exists(), "one a crash left goes");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

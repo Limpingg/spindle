@@ -142,11 +142,27 @@ pub fn dialog(app: &mut App, ui: &mut egui::Ui) {
 /// Spindle: the join link as a QR code, drawn as squares on a white tile
 /// with a quiet zone so phone cameras read it in light and dark themes.
 fn qr_code(ui: &mut egui::Ui, text: &str, size: f32) {
-    let Ok(code) = qrcode::QrCode::new(text.as_bytes()) else {
-        return;
+    // Worked out once per link and kept: it was encoded again on every
+    // frame the Jam box or the invite card showed.
+    let key = ui.id().with(("jam-qr", text));
+    let kept = ui.data(|data| data.get_temp::<(usize, std::sync::Arc<[bool]>)>(key));
+    let (width, dark) = match kept {
+        Some(kept) => kept,
+        None => {
+            let Ok(code) = qrcode::QrCode::new(text.as_bytes()) else {
+                return;
+            };
+            let made: (usize, std::sync::Arc<[bool]>) = (
+                code.width(),
+                code.to_colors()
+                    .iter()
+                    .map(|colour| *colour == qrcode::Color::Dark)
+                    .collect(),
+            );
+            ui.data_mut(|data| data.insert_temp(key, made.clone()));
+            made
+        }
     };
-    let width = code.width();
-    let colors = code.to_colors();
     let quiet = 4usize;
     let cells = width + quiet * 2;
     let cell = (size / cells as f32).floor().max(1.0);
@@ -156,7 +172,7 @@ fn qr_code(ui: &mut egui::Ui, text: &str, size: f32) {
     painter.rect_filled(rect, egui::CornerRadius::same(6), egui::Color32::WHITE);
     for y in 0..width {
         for x in 0..width {
-            if colors[y * width + x] == qrcode::Color::Dark {
+            if dark[y * width + x] {
                 let min = rect.min
                     + egui::vec2((x + quiet) as f32 * cell, (y + quiet) as f32 * cell);
                 painter.rect_filled(

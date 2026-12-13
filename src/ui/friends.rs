@@ -104,7 +104,11 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         super::settings::spotify_access_control(app, ui);
         return;
     }
-    match &app.friends {
+    // Spindle: the list is taken out for the drawing and put back after,
+    // so the menus can change the app with no copy of every friend made
+    // on each frame.
+    let held = std::mem::replace(&mut app.friends, Loadable::Loading);
+    match &held {
         Loadable::NotLoaded | Loadable::Loading => widgets::loading_row(ui, &palette, locale),
         Loadable::Failed(error) => {
             ui.horizontal_wrapped(|ui| {
@@ -131,10 +135,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         Loadable::Loaded(friends) => {
             let now = jiff::Timestamp::now();
             let mut picked = None;
-            // Spindle: a copy, so the right-click menus below can change the
-            // app while the rows are drawn.
-            let friends = friends.clone();
-            for friend in &friends {
+            for friend in friends {
                 // Lined up with the header: the title's left edge and the
                 // close button's glyph on the right.
                 let inset = Frame::new().inner_margin(Margin {
@@ -153,6 +154,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
             app.actions.extend(picked);
         }
     }
+    app.friends = held;
 }
 
 /// A friend's avatar beside their name, the song, and where it plays from.

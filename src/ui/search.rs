@@ -43,8 +43,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if let Some(error) = app.search.error.clone() {
         widgets::error_row(ui, app, &error, None);
     }
-    let results = match &app.search.results {
-        Loadable::Loaded(results) => results.clone(),
+    // Spindle: the results are taken out for the drawing and put back
+    // after it. A copy of every song, album and artist was made on each
+    // frame, thousands of allocations while scrolling a long list.
+    let results = match &mut app.search.results {
+        Loadable::Loaded(results) => std::mem::take(results),
         Loadable::Loading | Loadable::NotLoaded => {
             if !pending {
                 widgets::skeleton_rows(ui, &palette, app.locale, 6);
@@ -60,6 +63,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     };
     if results.is_empty() && (pending || app.search.error.is_some()) {
+        if let Loadable::Loaded(slot) = &mut app.search.results {
+            *slot = results;
+        }
         return;
     }
     if results.is_empty() {
@@ -72,6 +78,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .replace("{query}", &app.search.committed),
             &gettext(app.locale, "Check the spelling, or try fewer words."),
         );
+        if let Loadable::Loaded(slot) = &mut app.search.results {
+            *slot = results;
+        }
         return;
     }
     match app.search.filter {
@@ -82,6 +91,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         SearchFilter::Playlists => playlists_grid(app, ui, &results),
         SearchFilter::Podcasts => shows_grid(app, ui, &results),
         SearchFilter::Episodes => episodes(app, ui, &results, usize::MAX),
+    }
+    if let Loadable::Loaded(slot) = &mut app.search.results {
+        *slot = results;
     }
     if app.search.filter != SearchFilter::All {
         // Spotify answers a personal app ten of each kind at a time; a page

@@ -33,7 +33,23 @@ struct SavedGrant {
 }
 
 /// The access token minted from the saved grant, and when it expires.
-static ACCESS: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// By the wall clock: a monotonic one stops while the computer sleeps, so
+/// a token minted before a night's sleep looked fresh for an hour after.
+static ACCESS: std::sync::Mutex<Option<(String, std::time::SystemTime)>> = std::sync::Mutex::new(None);
+
+/// When the session search last gave up, and for how many seconds it is
+/// left alone after that.
+static REFUSED_AT: std::sync::Mutex<Option<(std::time::Instant, u64)>> =
+    std::sync::Mutex::new(None);
+
+/// Leaves the session search alone for `seconds`: for the caller whose own
+/// time limit ended a search before it could record its failure, so the
+/// next searches do not each wait that limit out again.
+pub fn back_off(seconds: u64) {
+    if let Ok(mut at) = REFUSED_AT.lock() {
+        *at = Some((std::time::Instant::now(), seconds));
+    }
+}
 
 pub fn remember_grant(state: &std::path::Path, refresh_token: &str) {
     let saved = SavedGrant {
@@ -114,7 +130,7 @@ async fn grant_token(state: &std::path::Path, http: &reqwest::Client) -> Option<
 fn cached_access() -> Option<String> {
     let access = ACCESS.lock().ok()?;
     let (token, until) = access.as_ref()?;
-    (*until > std::time::Instant::now()).then(|| token.clone())
+    (*until > std::time::SystemTime::now()).then(|| token.clone())
 }
 
 async fn refresh_grant(state: &std::path::Path, http: &reqwest::Client) -> Option<String> {
@@ -134,7 +150,7 @@ async fn refresh_grant(state: &std::path::Path, http: &reqwest::Client) -> Optio
             if let Ok(mut access) = ACCESS.lock() {
                 *access = Some((
                     response.access_token.clone(),
-                    std::time::Instant::now() + std::time::Duration::from_secs(lifetime),
+                    std::time::SystemTime::now() + std::time::Duration::from_secs(lifetime),
                 ));
             }
             Some(response.access_token)
@@ -170,8 +186,6 @@ pub async fn search(
     // asked again, so each search does not pay for six refusals first.
     // A search that only timed out waits 30 s instead: a slow first
     // connection after the computer wakes is not a refusal.
-    static REFUSED_AT: std::sync::Mutex<Option<(std::time::Instant, u64)>> =
-        std::sync::Mutex::new(None);
     if REFUSED_AT
         .lock()
         .ok()
@@ -180,21 +194,29 @@ pub async fn search(
     {
         anyhow::bail!("Spotify refused the full search a moment ago");
     }
-    let client_token = session.spclient().client_token().await?;
+    // The three tokens are asked for together: one after another they
+    // could take six seconds and more before the search itself was sent.
+    let (client_token, grant, login5) = tokio::join!(
+        session.spclient().client_token(),
+        async {
+            match web.http_client() {
+                Ok(http) => grant_token(state, &http).await,
+                Err(_) => None,
+            }
+        },
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            session.login5().auth_token(),
+        ),
+    );
+    let client_token = client_token?;
     let mut bearers: Vec<(&str, String)> = Vec::new();
-    if let Ok(http) = web.http_client()
-        && let Some(token) = grant_token(state, &http).await
-    {
+    if let Some(token) = grant {
         bearers.push(("the playback grant", token));
     }
     // A slow or failed session token (right after a wake) no longer ends
     // a search the playback grant can answer.
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(3),
-        session.login5().auth_token(),
-    )
-    .await
-    {
+    match login5 {
         Ok(Ok(token)) => bearers.push(("the session", token.access_token)),
         Ok(Err(error)) if bearers.is_empty() => return Err(error.into()),
         Err(_) if bearers.is_empty() => anyhow::bail!("the session token took too long"),
@@ -237,6 +259,21 @@ pub async fn search(
         ("GET v1", true, true),
     ];
     let start = WORKING.load(std::sync::atomic::Ordering::Relaxed);
+    // The bearer and the variables that answered lead too, so a run where
+    // only the session's token or the smaller variables work does not pay
+    // for the same refusals before every search.
+    static SESSION_ANSWERED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    static SMALL_ANSWERED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+    if SESSION_ANSWERED.load(std::sync::atomic::Ordering::Relaxed) {
+        bearers.reverse();
+    }
+    let variable_sets = if SMALL_ANSWERED.load(std::sync::atomic::Ordering::Relaxed) {
+        [(true, &small), (false, &full)]
+    } else {
+        [(false, &full), (true, &small)]
+    };
     let mut body = None;
     let mut last_error = None;
     let mut timed_out = false;
@@ -244,7 +281,7 @@ pub async fn search(
         for step in 0..FORMS.len() {
             let index = (start + step) % FORMS.len();
             let (name, web_headers, get) = FORMS[index];
-            for variables in [&full, &small] {
+            for (is_small, variables) in variable_sets {
                 let request = serde_json::json!({
                     "operationName": "searchDesktop",
                     "variables": variables,
@@ -271,6 +308,11 @@ pub async fn search(
                     Ok(answer) if answer.pointer("/data/searchV2").is_some() => {
                         log::info!("session search answered as {name} with {bearer_name}");
                         WORKING.store(index, std::sync::atomic::Ordering::Relaxed);
+                        SESSION_ANSWERED.store(
+                            *bearer_name == "the session",
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                        SMALL_ANSWERED.store(is_small, std::sync::atomic::Ordering::Relaxed);
                         body = Some(answer);
                         break 'forms;
                     }

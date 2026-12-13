@@ -18,7 +18,9 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     ui.add_space(8.0);
     // The queue refreshes on track changes, additions, and while visible.
-    let offer_save = !app.queue_playlist_uris().is_empty();
+    // Spindle: a yes or no, without a list of every queued song made on
+    // each frame to count it.
+    let offer_save = !queue_is_empty(app) || app.now_playing().is_some();
     ui.horizontal(|ui| {
         theme::text(
             ui,
@@ -62,7 +64,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         // Measure buttons first and give the remaining width to the chips.
         // Without `shrink_left`, wrapped chips can overlap the close button.
         let tab = app.queue_tab;
-        let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
+        let offer_save = tab == QueueTab::Queue && (!queue_is_empty(app) || app.now_playing().is_some());
         let mut close = false;
         let mut save = false;
         let mut picked_tab = None;
@@ -263,7 +265,7 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     let tab = app.queue_tab;
-    let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
+    let offer_save = tab == QueueTab::Queue && (!queue_is_empty(app) || app.now_playing().is_some());
     let mut picked = None;
     let mut close = false;
     let mut save = false;

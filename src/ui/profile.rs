@@ -120,7 +120,7 @@ fn actions(app: &mut App, ui: &mut egui::Ui, id: &str, view: &ProfileView) {
                 });
                 // Shown at once; the answer rereads the page.
                 if let Some(Loadable::Loaded(view)) = app.profiles.get_mut(id) {
-                    view.followed = Some(!followed);
+                    std::sync::Arc::make_mut(view).followed = Some(!followed);
                 }
             }
         }

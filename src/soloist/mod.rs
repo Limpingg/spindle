@@ -1127,6 +1127,11 @@ async fn copy_output(
         if let Some(stream) = reader.line(&line) {
             (watch.notify)(Update::Stream(Some(stream)));
         }
+        // Spindle: once the log file is full, lines are no longer redacted
+        // and formatted only to be dropped, for the hours a session runs.
+        if file.lock().await.1 >= OUTPUT_LIMIT {
+            continue;
+        }
         let line = format!("{}\n", redaction.line(&line));
         let mut file = file.lock().await;
         if file.1 + line.len() <= OUTPUT_LIMIT {

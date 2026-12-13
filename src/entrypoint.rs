@@ -529,6 +529,12 @@ pub(crate) fn run() -> eframe::Result<()> {
     spindle::emoji::install(demo);
     #[cfg(not(feature = "demo"))]
     spindle::emoji::install(false);
+    // Spindle: the scan of the system's fonts (every font file on Windows)
+    // starts now, beside the making of the window, where it used to hold
+    // the first frame. The window waits for it if it gets there first.
+    std::thread::spawn(|| {
+        fastframe_fonts::system::fallbacks();
+    });
     // macOS delivers links as Apple Events; install before the event loop.
     #[cfg(target_os = "macos")]
     if let Some(guard) = &instance {

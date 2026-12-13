@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use crate::paths::AppDirs;
 
-const REFRESH_AFTER: Duration = Duration::from_secs(5);
+// Spindle: a minute, not 5 s. Each refresh walks the whole audio cache and
+// redraws Settings; clearing a cache already asks for a new measure.
+const REFRESH_AFTER: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Size {

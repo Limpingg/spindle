@@ -319,10 +319,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // measure them here, before the search field takes its share.
             // Spindle: the green strip under the player bar already says
             // where the music plays, so the bar carries no second badge.
-            let remote_now = app
-                .now_playing()
-                .filter(|now| !now.local)
-                .filter(|_| false);
+            let remote_now: Option<crate::app::NowPlaying> = None;
             let device_icon = remote_now
                 .as_ref()
                 .and_then(|now| now.device_kind.as_deref())

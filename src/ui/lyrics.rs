@@ -1262,7 +1262,9 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     if manual_scroll && app.lyrics_following {
         app.actions.push(Action::PauseLyricsFollow);
     }
+    // Spindle: no frame at every line while nobody can see them.
     if now.playing
+        && !app.quiet()
         && lyrics.synced
         && let Some(next) = lyrics
             .lines
