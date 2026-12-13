@@ -159,6 +159,9 @@ struct Inner {
     cache_dir: PathBuf,
     /// Local files found to hold no cover, so they are not read again.
     coverless: Mutex<HashSet<String>>,
+    /// Spindle: the covers being fetched, each with the lock its askers
+    /// take in turn (`Inner::fetch`).
+    fetching: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<Arc<[u8]>>>>>>,
 }
 
 #[derive(Clone)]
@@ -178,6 +181,7 @@ impl ArtLoader {
                 runtime,
                 cache_dir,
                 coverless: Mutex::new(HashSet::new()),
+                fetching: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -515,7 +519,40 @@ impl Inner {
         self.cache_dir.join(name)
     }
 
+    /// Spindle: one download of a cover at a time. The picture, its
+    /// colours and its softened copy all ask for a new song's cover at the
+    /// same moment; the later askers wait for the first and take its
+    /// bytes, where each used to download its own.
     async fn fetch(self: &Arc<Self>, url: &str) -> Result<Arc<[u8]>, String> {
+        let turn = Arc::clone(
+            self.fetching
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .entry(url.to_string())
+                .or_default(),
+        );
+        let result = {
+            let mut fetched = turn.lock().await;
+            match fetched.as_ref() {
+                Some(bytes) => Ok(Arc::clone(bytes)),
+                None => {
+                    let result = self.fetch_once(url).await;
+                    if let Ok(bytes) = &result {
+                        *fetched = Some(Arc::clone(bytes));
+                    }
+                    result
+                }
+            }
+        };
+        let mut fetching = self.fetching.lock().unwrap_or_else(|p| p.into_inner());
+        // The map's own copy and this one: nobody else waits.
+        if Arc::strong_count(&turn) <= 2 {
+            fetching.remove(url);
+        }
+        result
+    }
+
+    async fn fetch_once(self: &Arc<Self>, url: &str) -> Result<Arc<[u8]>, String> {
         if let Some(Entry::Ready {
             bytes: Some(bytes), ..
         }) = self

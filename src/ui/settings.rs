@@ -1662,7 +1662,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 gettext(locale, "Colours follow the song"),
                 gettext(
                     locale,
-                    "The whole app takes its colours from the cover of the song playing and changes with each song. Your theme returns when nothing plays or when this is off.",
+                    "The whole app takes its colours from the cover of the song playing and changes with each song. Always dark. Your theme and accent colour return when nothing plays or when this is off.",
                 ),
             );
             filtered_row(ui, &palette, &needle, &appearance, &follow_row, |ui| {

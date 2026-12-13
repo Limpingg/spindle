@@ -66,9 +66,13 @@ fn strip_colors(palette: &theme::Palette) -> (egui::Color32, egui::Color32) {
         mix(base.g(), accent.g(), t),
         mix(base.b(), accent.b(), t),
     );
-    if palette.dark {
+    if palette.dark && palette.accent != theme::Palette::dark().accent {
+        // Spindle: a theme with an accent of its own (a song's colours, a
+        // picked accent, Igor's pink) gets a band in that colour, not
+        // bottle green under pink words.
+        (fill, palette.accent)
+    } else if palette.dark {
         // Spindle: a calm band for long sessions, light green words.
-        let _ = fill;
         // One green family: the Connect card's surface and the brand
         // green for words and icon.
         (
@@ -449,6 +453,10 @@ fn visualizer(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>
     use crate::settings::PlayerBarVis;
     use crate::vis;
     let mode = app.settings.player_bar_vis;
+    // Spindle: switched off (the default), nothing is worked out per frame.
+    if mode == PlayerBarVis::Off {
+        return false;
+    }
     let sounding = app.visualizer_sounding(now);
     let dark = ui.visuals().dark_mode;
     let colours = vis_colours(app.now_playing_palette(), app.palette.accent, dark);

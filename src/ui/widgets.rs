@@ -658,6 +658,8 @@ pub fn picked_menu(
         });
     }
     // Set one explicit saved state for the full selection.
+    // Spindle: asked here, since lists no longer ask for every row.
+    app.request_contains_now(uris.clone());
     let all_saved = uris.iter().all(|uri| app.is_saved(uri).unwrap_or(false));
     let (icon, text) = if all_saved {
         (
@@ -917,10 +919,7 @@ pub(crate) fn playlist_picker(
     let holding: std::collections::HashSet<String> = match items {
         [item] if checks.is_none() => playlists
             .iter()
-            .filter(|(id, _)| {
-                app.local_playlist_duplicates(id, std::slice::from_ref(item))
-                    .is_some_and(|found| !found.is_empty())
-            })
+            .filter(|(id, _)| app.playlist_holds(id, item.uri()))
             .map(|(id, _)| id.clone())
             .collect(),
         _ => Default::default(),
@@ -1339,6 +1338,8 @@ fn item_menu_at(
         });
     }
     if item.is_track() {
+        // Spindle: asked here, since lists no longer ask for every row.
+        app.request_contains_now(vec![uri.clone()]);
         let saved = app.is_saved(&uri).unwrap_or(false);
         let (icon, text) = if saved {
             (
@@ -2379,10 +2380,8 @@ fn inline_added(line: &mut Line<'_>, palette: &Palette, locale: Locale, added: &
     let now = jiff::Timestamp::now();
     let label = util::format_relative_date(locale, added, now);
     line.text(&label, theme::regular(12.0), palette.secondary);
-    if util::is_relative_date(added, now) {
-        line.ui()
-            .ctx()
-            .request_repaint_after(std::time::Duration::from_secs(1));
+    if let Some(wait) = util::relative_date_next_change(added, now) {
+        line.ui().ctx().request_repaint_after(wait);
     }
 }
 
@@ -2610,9 +2609,8 @@ pub(crate) fn added_cell(ui: &Ui, app: &App, row: &TrackRow<'_>, cell: Rect) {
         );
         // Relative labels cross a boundary while the table is idle, so
         // keep the visible value in step with the clock.
-        if util::is_relative_date(added, now) {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_secs(1));
+        if let Some(wait) = util::relative_date_next_change(added, now) {
+            ui.ctx().request_repaint_after(wait);
         }
     }
 }

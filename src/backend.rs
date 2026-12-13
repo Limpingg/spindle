@@ -2927,6 +2927,14 @@ impl Worker {
                 // about the connection now, so a wake starts the count over
                 // (three lid opens would otherwise end local playback).
                 Command::WakeReconnect => {
+                    // Spindle: connections pooled before the sleep are dead,
+                    // and the pool's idle timer does not count time asleep,
+                    // so the first reads after a wake could hang on them for
+                    // 30 s. New clients start with empty pools.
+                    if let Ok(client) = crate::http::build_client(&self.engine_config.proxy) {
+                        self.http.replace(client);
+                    }
+                    crate::http::forget_collection_client();
                     self.reconnects.clear();
                     self.reconnect_engine();
                 }
@@ -5290,20 +5298,32 @@ impl Worker {
         };
         let events = self.events.clone();
         let waker = self.waker.clone();
-        tokio::spawn(async move {
-            for id in ids {
-                let event = match session_reads::user_profile(engine.session(), &id).await {
-                    Some(profile) => Event::UserName {
+        // Spindle: four at once and ten seconds each at most. One after
+        // another, one stuck profile held every name behind it, and a
+        // shared playlist showed ids in place of names for a long time.
+        let gate = Arc::new(tokio::sync::Semaphore::new(4));
+        for id in ids {
+            let (engine, events, waker, gate) =
+                (engine.clone(), events.clone(), waker.clone(), gate.clone());
+            tokio::spawn(async move {
+                let _permit = gate.acquire().await;
+                let read = tokio::time::timeout(
+                    Duration::from_secs(10),
+                    session_reads::user_profile(engine.session(), &id),
+                )
+                .await;
+                let event = match read {
+                    Ok(Some(profile)) => Event::UserName {
                         id,
                         name: profile.name,
                         image: profile.image_url,
                     },
-                    None => Event::UserNameFailed { id },
+                    _ => Event::UserNameFailed { id },
                 };
                 let _ = events.send(event);
                 waker.wake();
-            }
-        });
+            });
+        }
     }
 
     /// Ask Spotify how often each song of an album or each of an artist's

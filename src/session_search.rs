@@ -187,10 +187,19 @@ pub async fn search(
     {
         bearers.push(("the playback grant", token));
     }
-    bearers.push((
-        "the session",
-        session.login5().auth_token().await?.access_token,
-    ));
+    // A slow or failed session token (right after a wake) no longer ends
+    // a search the playback grant can answer.
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        session.login5().auth_token(),
+    )
+    .await
+    {
+        Ok(Ok(token)) => bearers.push(("the session", token.access_token)),
+        Ok(Err(error)) if bearers.is_empty() => return Err(error.into()),
+        Err(_) if bearers.is_empty() => anyhow::bail!("the session token took too long"),
+        _ => {}
+    }
     // The web player's variables first; then the smaller set other clients
     // send, in case Spotify refuses a flag this account's build lacks.
     let full = serde_json::json!({

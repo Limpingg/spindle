@@ -114,6 +114,24 @@ pub fn is_relative_date(iso: &str, now: jiff::Timestamp) -> bool {
     (0..RELATIVE_DATE_LIMIT_SECONDS).contains(&seconds)
 }
 
+/// Spindle: how long until a relative date's words next change ("5 minutes
+/// ago" to "6 minutes ago"), `None` outside the relative window. A row asks
+/// for its next frame then, not every second.
+pub fn relative_date_next_change(iso: &str, now: jiff::Timestamp) -> Option<std::time::Duration> {
+    let added = iso.parse::<jiff::Timestamp>().ok()?;
+    let seconds = added.duration_until(now).as_secs_f64().floor() as i64;
+    if !(0..RELATIVE_DATE_LIMIT_SECONDS).contains(&seconds) {
+        return None;
+    }
+    let unit = match seconds {
+        ..60 => 1,
+        ..3600 => 60,
+        ..86_400 => 3600,
+        _ => 86_400,
+    };
+    Some(std::time::Duration::from_secs((unit - seconds % unit) as u64))
+}
+
 /// `5 minutes ago` for recent ISO-8601 timestamps, otherwise the usual date.
 ///
 /// Dates are shown relatively for their first 30 days, matching the playlist
@@ -426,6 +444,19 @@ pub(crate) fn temporary_files(dir: &std::path::Path) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_relative_date_asks_for_its_next_frame_when_its_words_change() {
+        let now: jiff::Timestamp = "2026-12-12T12:00:00Z".parse().unwrap();
+        let wait = |iso: &str| relative_date_next_change(iso, now).map(|wait| wait.as_secs());
+        assert_eq!(wait("2026-12-12T11:59:30Z"), Some(1), "seconds tick");
+        assert_eq!(wait("2026-12-12T11:54:50Z"), Some(50), "5 minutes 10 s: the 6th minute");
+        assert_eq!(wait("2026-12-12T09:59:00Z"), Some(3540), "2 h 1 min: the 3rd hour");
+        assert_eq!(wait("2026-12-10T12:00:00Z"), Some(86_400), "days");
+        assert_eq!(wait("2026-10-01T12:00:00Z"), None, "past the relative window");
+        assert_eq!(wait("2026-12-13T12:00:00Z"), None, "the future");
+        assert_eq!(wait("not a date"), None);
+    }
+
     use super::*;
 
     fn pixel(rgba: &[u8], size: usize, x: usize, y: usize) -> [u8; 4] {

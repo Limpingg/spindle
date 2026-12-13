@@ -846,9 +846,15 @@ pub async fn playlist(session: &Session, id: &str) -> Result<Playlist, Failure> 
     // lists and as the id for anyone else's, until the app finds the name
     // where the Web API gave it: the account's own, or the library list.
     if let Some(owner) = playlist.owner.id.clone().filter(|owner| owner != "spotify") {
-        playlist.owner.display_name = user_profile(session, &owner)
-            .await
-            .and_then(|profile| profile.name);
+        // Spindle: a slow profile read no longer holds the whole header
+        // back (and, past 10 s, throws it away): the id shows until the
+        // app finds the name as it does for other people's names.
+        playlist.owner.display_name =
+            tokio::time::timeout(std::time::Duration::from_millis(1500), user_profile(session, &owner))
+                .await
+                .ok()
+                .flatten()
+                .and_then(|profile| profile.name);
     }
     Ok(playlist)
 }
@@ -1288,10 +1294,13 @@ pub async fn profile_view(session: &Session, user_id: &str) -> anyhow::Result<Pr
     // Old usernames hold spaces and other characters a path cannot.
     let encoded = urlencoding::encode(user_id).into_owned();
     let path_id = encoded.as_str();
-    let bytes = session
-        .spclient()
-        .get_user_profile(path_id, Some(50), Some(10))
-        .await?;
+    // The three reads go out together: one round trip, not two.
+    let (profile, followers, following) = tokio::join!(
+        session.spclient().get_user_profile(path_id, Some(50), Some(10)),
+        session.spclient().get_user_followers(path_id),
+        session.spclient().get_user_following(path_id)
+    );
+    let bytes = profile?;
     let json: serde_json::Value = serde_json::from_slice(&bytes)?;
     let mut view = profile_view_from_json(&json, user_id);
     let people = |bytes: Option<Vec<u8>>| -> Vec<ProfileItem> {
@@ -1300,10 +1309,6 @@ pub async fn profile_view(session: &Session, user_id: &str) -> anyhow::Result<Pr
             .map(|json| profile_items(json.get("profiles")))
             .unwrap_or_default()
     };
-    let (followers, following) = tokio::join!(
-        session.spclient().get_user_followers(path_id),
-        session.spclient().get_user_following(path_id)
-    );
     view.follower_people = people(followers.ok().map(|bytes| bytes.to_vec()));
     view.following_people = people(following.ok().map(|bytes| bytes.to_vec()));
     Ok(view)

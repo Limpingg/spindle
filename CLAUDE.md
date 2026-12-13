@@ -680,6 +680,57 @@ for every dark theme). While a song's colours show, `theme::set_song_gutter`
 makes the gutter a deeper shade of the song's pane colour; the player
 bar, the strips under it and the pane corners all read it.
 
+## Speed, networking and bug sweep (1.0.14, 2026-12-12)
+
+Nick asked for a bunch of agents on the best improvements and bug fixes,
+then to focus on networking and performance. Four read only reviewers
+(speed, bugs, backend, ease of use); built from their reports:
+- Repaints: a row's "added 5 minutes ago" asked for a frame every second
+  for as long as it was on screen, behind a game too; it now asks for the
+  moment its words change (`util::relative_date_next_change`). A toast
+  draws at 60 fps only through its fades. `next_pass` asks for a pass
+  every 2 s while `game_covered`, so the window wakes when the game goes.
+- Per frame work: `last_playlist` builds no list of every playlist; the
+  playlist picker's checks use `App::playlist_holds` (no set per playlist
+  per frame); the player bar visualizer returns at once when Off;
+  `spindle_themes::install` reads only the files named in `OLD` at start.
+- Fewer requests: with `row_plus` on, `request_contains` skips a list's
+  songs and episodes (two Web API calls per 50 rows that only a song's
+  menu read); the song menu and the selection menu ask through
+  `request_contains_now`. Devices and queue polls stop while `quiet()`.
+  A palette change works the cover tints out again from `art_palettes`
+  instead of clearing them, which had every visible cover read again at
+  each song while the colours follow the song (`accent_missing` and
+  `accent_failed` are no longer cleared by a theme change).
+- Connections: `http::build_collection_client` keeps one client per proxy
+  setting (a Jam check made a new one, with a new TLS handshake, every
+  time); `WakeReconnect` replaces the main client and forgets the kept
+  one, since pooled connections are dead after sleep and the idle timer
+  does not count time asleep. `ArtLoader`'s `fetch` lets one download of
+  a cover run at a time and hands its bytes to the others waiting
+  (`Inner::fetching`). `profile_view` sends its three reads together;
+  `fetch_user_names` reads four at once with 10 s each; a playlist
+  header waits 1.5 s at most for its owner's name; session search waits
+  3 s at most for the Login5 token and goes on with the playback grant
+  alone when that fails.
+- Bugs: a Jam whose end or start failed left `JamState::Failed` set and
+  stopped every Jam check (a failed end now toasts and goes back to Off;
+  a failed start counts as no Jam once its box is closed); the Jam box
+  closes when a check finds the Jam ended elsewhere; Enter in search no
+  longer plays a playlist while the songs half is still on its way; a
+  cover that cannot be read gives the chosen theme, not the last song's.
+- Look: the Connect strip and the Connect card take a tinted theme's own
+  colours (stock dark keeps its greens and grey).
+Not done from the reports: softened covers held outside the artwork
+budget (16.8 MB at most; shrinking them changes the blur), per frame
+clones on the profile, friends and listening stats views, the QR code
+drawn anew each frame, lyrics asking for frames behind a game,
+`WORKING` in session search remembering the bearer, listening.json
+written every minute, settings search missing Spindle's Appearance rows,
+"You's Jam" for an account with no display name, the bare switch in
+Listening stats, Keep this cover with nothing playing. None of this was
+measured or seen on a screen: tests and a Windows build only.
+
 ## Edit details from the page (1.0.10, 2026-12-11)
 
 Nick did not know Spindle could change a playlist's cover and description:

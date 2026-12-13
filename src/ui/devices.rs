@@ -742,7 +742,11 @@ fn current_card(
     // Spindle: the playing device's card is a neutral raised card with a
     // faint green edge; the green name and icon mark it, so the slider
     // inside keeps its usual contrast.
-    let card_fill = if palette.dark {
+    let card_fill = if palette.dark && palette.window != theme::Palette::dark().window {
+        // Spindle: a tinted theme's card is its own surface, not a cold
+        // grey slab on coloured panes.
+        palette.surface
+    } else if palette.dark {
         egui::Color32::from_rgb(0x1f, 0x22, 0x27)
     } else {
         egui::Color32::WHITE

@@ -3498,6 +3498,10 @@ impl App {
                             // check that has seen this Jam before.
                             Ok(None) if self.jam_check_works => {
                                 self.jam = crate::model::JamState::Off;
+                                // Its box would show "Starting" for ever.
+                                if matches!(self.dialog, Some(Dialog::Jam)) {
+                                    self.dialog = None;
+                                }
                                 self.toast(gettext(self.locale, "Jam ended"));
                             }
                             Ok(None) => log::info!("jam: the check found no Jam yet"),
@@ -3533,7 +3537,12 @@ impl App {
                         self.toast(gettext(self.locale, "Jam ended"));
                     }
                     Err(message) => {
-                        self.jam = crate::model::JamState::Failed(message);
+                        // The Jam may well still run at Spotify: say so,
+                        // and let the next check show it again. Failed
+                        // here showed nothing and stopped every check.
+                        self.toast_error(message);
+                        self.jam = crate::model::JamState::Off;
+                        self.jam_checked_at = None;
                     }
                 },
                 Event::FolderCreated { name, result } => {
@@ -5257,7 +5266,8 @@ impl App {
             } else {
                 DEVICES_FRESH
             };
-            if (self.show_devices || awaited)
+            // Spindle: not behind a game or in the tray, like the friends.
+            if ((self.show_devices && !self.quiet()) || awaited)
                 && !self.devices_loading
                 && self
                     .devices_fetched_at
@@ -5267,6 +5277,7 @@ impl App {
             }
             let playlist_open = self.settings.winamp_window && self.settings.playlist_open;
             if (self.show_queue_panel || matches!(self.page(), Page::Queue) || playlist_open)
+                && !self.quiet()
                 && !self.queue.is_loading()
                 && self
                     .queue_fetched_at
@@ -6326,6 +6337,15 @@ impl App {
             None => self.song_theme = None,
             // A cover with no colour to give: the chosen theme shows.
             Some(url) if self.accent_missing.contains(&url) => self.song_theme = None,
+            // So does one that could not be read after every try.
+            Some(url)
+                if self
+                    .accent_failed
+                    .get(&url)
+                    .is_some_and(|failed| failed.failures >= ACCENT_READS) =>
+            {
+                self.song_theme = None;
+            }
             Some(url) if self.song_theme.as_ref().is_some_and(|(held, _)| *held == url) => {}
             Some(url) => {
                 let made = self
@@ -6415,11 +6435,19 @@ impl App {
             theme::set_song_gutter(song.map(|song| song.window));
             theme::apply(ctx, &self.palette);
             crate::motion::apply(ctx, self.motion.reduced());
+            // Spindle: the tints are worked out again from the colours
+            // already read. Reading every cover again on each palette
+            // change meant a download and a decode per visible cover at
+            // each song while the colours follow the song.
             self.applied_dark = Some(dark);
-            self.accents.clear();
-            self.accent_pending.clear();
-            self.accent_missing.clear();
-            self.accent_failed.clear();
+            self.accents = self
+                .art_palettes
+                .iter()
+                .filter_map(|(url, colours)| {
+                    let colour = colours.first()?;
+                    Some((url.clone(), self.palette.tint_from_art(*colour)))
+                })
+                .collect();
         }
     }
 
@@ -6497,7 +6525,11 @@ impl App {
         // with the Queue or Connect panel open the look comes every 30 s,
         // otherwise every two minutes.
         let live = matches!(self.jam, crate::model::JamState::Live(_));
-        let idle = matches!(self.jam, crate::model::JamState::Off);
+        // A start that failed and whose box was closed counts as no Jam,
+        // so one started on the phone later still shows.
+        let idle = matches!(self.jam, crate::model::JamState::Off)
+            || (matches!(self.jam, crate::model::JamState::Failed(_))
+                && !matches!(self.dialog, Some(Dialog::Jam)));
         let watching = self.show_queue_panel || self.show_devices;
         let every = match (live, watching) {
             (true, true) => 15,
@@ -9365,7 +9397,21 @@ impl App {
         }
     }
 
-    pub fn request_contains(&mut self, uris: Vec<String>) {
+    pub fn request_contains(&mut self, mut uris: Vec<String>) {
+        // Spindle: song rows show a plus, not a heart (`row_plus`), so a
+        // list's songs are not asked about: two Web API calls per 50 rows
+        // that only a song's menu ever read, on an app Spotify throttles.
+        // The menu asks for its own song when it opens.
+        if self.settings.row_plus && uris.len() > 1 {
+            uris.retain(|uri| {
+                !(uri.starts_with("spotify:track:") || uri.starts_with("spotify:episode:"))
+            });
+        }
+        self.request_contains_now(uris);
+    }
+
+    /// Asks whether each of `uris` is saved, whatever the rows show.
+    pub fn request_contains_now(&mut self, uris: Vec<String>) {
         let mut batch = Vec::new();
         for uri in uris {
             if uri.is_empty()
@@ -13646,6 +13692,20 @@ impl App {
     /// Answer from the rows already held locally. A found duplicate is
     /// definitive even for a partial playlist; an empty answer is definitive
     /// only when the whole playlist is present.
+    /// Spindle: whether a loaded playlist holds `uri`, for the picker's
+    /// checks. Asked for every playlist on every frame the picker is open,
+    /// so it looks along the rows and builds no set of them.
+    pub(crate) fn playlist_holds(&self, id: &str, uri: &str) -> bool {
+        self.playlist_pages.get(id).is_some_and(|page| {
+            page.items
+                .items
+                .iter()
+                .filter_map(PlaylistItem::playable)
+                .any(|item| item.uri() == uri)
+                || page.local_additions.iter().any(|added| added == uri)
+        })
+    }
+
     pub(crate) fn local_playlist_duplicates(
         &self,
         id: &str,
@@ -16267,11 +16327,15 @@ impl App {
     pub fn last_playlist(&self) -> Option<(String, String)> {
         // The newest recent one still editable: a deleted playlist, or one
         // no longer shared for editing, gives way to the next.
-        let editable = self.editable_playlists();
-        self.settings
-            .recent_playlists
-            .iter()
-            .find_map(|id| editable.iter().find(|(other, _)| other == id).cloned())
+        // Asked every pass for the tray: no list of every playlist is made.
+        self.user_id()?;
+        let playlists = self.library.playlists.get()?;
+        self.settings.recent_playlists.iter().find_map(|id| {
+            playlists
+                .iter()
+                .find(|playlist| playlist.id == *id && self.can_edit_playlist(playlist))
+                .map(|playlist| (playlist.id.clone(), playlist.name.clone()))
+        })
     }
 
     pub fn editable_playlists(&self) -> Vec<(String, String)> {
@@ -16642,7 +16706,12 @@ impl App {
                     SOLOIST_DEVICE_RETRY.saturating_sub(at.elapsed())
                 })
             });
-        [playing, pending, polling, timers, pushed, soloist]
+        // Spindle: behind a game nothing else may ask for a pass for many
+        // seconds, so the look at whether the game still covers the window
+        // (`sync_power`, every 2 s) gets one, and the progress bar moves
+        // again as soon as the game is gone.
+        let covered = self.game_covered.then_some(Duration::from_secs(2));
+        [playing, pending, polling, timers, pushed, soloist, covered]
             .into_iter()
             .flatten()
             .min()
@@ -16909,7 +16978,23 @@ impl App {
 
         if !self.toasts.is_empty() {
             // Spindle: a toast's countdown needs no 30 fps while a game has the focus.
-            let frame = if self.window_focused { TOAST_FRAME } else { Duration::from_millis(250) };
+            // Only the fades move: between them a toast is a still picture,
+            // and the next frame it needs is the start of its fade out.
+            let steady = Duration::from_millis(2800);
+            let frame = self
+                .toasts
+                .iter()
+                .map(|toast| {
+                    let age = toast.created.elapsed();
+                    if age < Duration::from_millis(150) || age >= steady {
+                        TOAST_FRAME
+                    } else {
+                        steady - age
+                    }
+                })
+                .min()
+                .unwrap_or(TOAST_FRAME);
+            let frame = if self.window_focused { frame } else { frame.max(Duration::from_millis(250)) };
             ctx.request_repaint_after(frame);
         }
         if let Some(wait) = self.next_accent_retry(Instant::now()) {
@@ -28220,6 +28305,26 @@ mod tests {
             assert!(Instant::now() < deadline, "theme worker did not finish");
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// Spindle: with a plus on song rows, a list's songs are not asked
+    /// about one batch after another; a single song (its menu) still is.
+    #[test]
+    fn lists_do_not_ask_whether_each_song_is_liked_while_rows_show_a_plus() {
+        let mut app = test_app("contains-plus");
+        app.backend.shutdown();
+        let songs = vec!["spotify:track:a".to_string(), "spotify:track:b".to_string()];
+        app.settings.row_plus = true;
+        app.request_contains(songs.clone());
+        assert!(app.saved_pending.is_empty(), "no ask for a list's songs");
+        app.request_contains(vec!["spotify:album:x".into(), "spotify:track:c".into()]);
+        assert!(app.saved_pending.contains("spotify:album:x"));
+        assert!(!app.saved_pending.contains("spotify:track:c"));
+        app.request_contains(vec!["spotify:track:a".into()]);
+        assert!(app.saved_pending.contains("spotify:track:a"), "one song is asked");
+        app.settings.row_plus = false;
+        app.request_contains(songs);
+        assert!(app.saved_pending.contains("spotify:track:b"), "hearts ask as before");
     }
 
     /// Spindle: with "Colours follow the song" on, the theme is the playing

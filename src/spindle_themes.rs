@@ -290,6 +290,10 @@ pub fn install(directory: &Path) -> std::io::Result<()> {
     for (name, contents) in FILES {
         if installed.contains(*name) {
             // Colours that changed since reach a file left as it was written.
+            // Only those few files are read at each start.
+            if !OLD.iter().any(|(old, _)| old == name) {
+                continue;
+            }
             let path = directory.join(name);
             let untouched = std::fs::read_to_string(&path).is_ok_and(|text| {
                 OLD.iter().any(|(old, was)| old == name && text == *was)

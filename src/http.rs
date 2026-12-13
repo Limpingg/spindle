@@ -72,12 +72,34 @@ pub fn build_client(proxy: &ProxyConfig) -> Result<reqwest::Client, String> {
 /// Collection mutations must not be replayed after an uncertain response.
 /// Keep the configured proxy and user agent, but disable retries and redirects.
 pub(crate) fn build_collection_client(proxy: &ProxyConfig) -> Result<reqwest::Client, String> {
-    client_builder(proxy)?
+    // Spindle: one client per proxy setting, kept. A Jam check comes every
+    // 15 s to two minutes, and a client made anew each time paid a new
+    // connection and TLS handshake for every one of them.
+    let mut kept = COLLECTION_CLIENT.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((for_proxy, client)) = kept.as_ref()
+        && for_proxy == proxy
+    {
+        return Ok(client.clone());
+    }
+    let client = client_builder(proxy)?
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
         .build()
-        .map_err(|error| error.without_url().to_string())
+        .map_err(|error| error.without_url().to_string())?;
+    *kept = Some((proxy.clone(), client.clone()));
+    Ok(client)
+}
+
+/// Spindle: the kept collection client, by the proxy it was made for.
+static COLLECTION_CLIENT: std::sync::Mutex<Option<(ProxyConfig, reqwest::Client)>> =
+    std::sync::Mutex::new(None);
+
+/// Spindle: lets the kept collection client go, so the next request makes
+/// its connections anew. After sleep the old ones are dead, and the idle
+/// timer that would drop them does not count the time asleep.
+pub(crate) fn forget_collection_client() {
+    *COLLECTION_CLIENT.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 pub fn build_blocking(
@@ -183,6 +205,11 @@ mod tests {
         let invalid = ProxyConfig::Invalid("Proxy port must be a number".into());
         assert!(Http::from_proxy(&invalid).is_err());
         assert!(build_collection_client(&invalid).is_err());
+        // Spindle: the same proxy setting gets the kept client's pool.
+        let first = build_collection_client(&ProxyConfig::Off).unwrap();
+        forget_collection_client();
+        let _ = (first, build_collection_client(&ProxyConfig::Off).unwrap());
+        assert!(COLLECTION_CLIENT.lock().unwrap().is_some());
         assert!(build_blocking(&invalid, Duration::from_secs(1)).is_err());
     }
 

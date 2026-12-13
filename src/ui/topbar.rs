@@ -492,7 +492,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 let query = app.search.query.clone();
                 // Spindle: with this query's results on screen, Enter plays
                 // the Top result, so a song starts in one motion.
-                let play = (app.search.committed == query && matches!(app.page(), Page::Search))
+                // Not while the songs and artists are still on their way:
+                // the playlist half alone would play some playlist.
+                let play = (app.search.committed == query
+                    && matches!(app.page(), Page::Search)
+                    && !app.search.catalogue_pending
+                    && app.search.results_serial == app.search.serial)
                     .then(|| app.search.results.get())
                     .flatten()
                     .and_then(|results| super::search::top_result_play(&query, results));
