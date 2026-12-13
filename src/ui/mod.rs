@@ -612,9 +612,14 @@ fn banner(
 /// cover comes from Spotify as every cover does. False while there is none.
 fn page_backdrop(app: &mut App, ui: &egui::Ui, rect: Rect) -> bool {
     use crate::settings::Backdrop;
+    // Spindle: nobody sees a new song's picture behind a game or in the
+    // tray, so the one held stays until the window is seen (no download,
+    // blur or upload per song while a game runs).
+    let held = app.page_backdrop.held_uri().map(str::to_owned);
     let art = match app.settings.backdrop {
         Backdrop::Off => return false,
-        Backdrop::Playing => app.now_playing().and_then(|now| now.art_url),
+        _ if app.quiet() && held.is_some() => held,
+        Backdrop::Playing => app.now_art_large().map(std::borrow::Cow::into_owned),
         Backdrop::Kept => app.settings.backdrop_url.clone(),
         Backdrop::Mine => app
             .settings

@@ -806,6 +806,52 @@ Soloist plays; `ArtistListeners` is dead code; fat LTO and
 audio outputs" after a restart; Save log reads on the UI thread.
 None of it measured or seen on a screen: tests and a Windows build only.
 
+## Themes cost nothing behind a game (1.0.16, 2026-12-13)
+
+Nick asked that themes never touch FPS, RAM, GPU or CPU while he games.
+Four read only reviewers (theme switching, theme pictures, drawing behind
+a game, resident cost) agreed on two real costs. Built:
+- No painting behind a game. winit never reports a window covered by a
+  fullscreen game as occluded on Windows (checked in its source), so every
+  pass there (one each 2 s for the game check, plus polls and events)
+  drew and presented the whole window on the game's GPU. vendor/eframe now
+  has `set_paint_paused` (winit_integration.rs, exported from lib.rs, used
+  in glow and wgpu `run_ui_and_paint`): while set, a window without the
+  keyboard focus runs `PassMode::LogicOnly` (a screenshot still paints).
+  `sync_power` sets it with `game_covered` and asks for a frame the
+  moment the game lets go. The focus check is live, so a click that
+  brings Spindle forward always gets a full pass (see the dropped clicks
+  note). Carry this over whenever eframe is repackaged, like the overdue
+  redraw change. winit's WM_PAINT calls DefWindowProcW, so a skipped paint
+  does not loop.
+- No reveal behind a game. A palette change took a picture of the whole
+  window off the GPU and faded over it (fastframe_theme `Transition`,
+  screenshot plus a frame request per frame), once per song with Colours
+  follow the song. `apply_theme` now reveals only while `!quiet()` and
+  the window has focus; otherwise the colours change at once.
+- `sync_song_theme` changes nothing while `quiet()`: no cover read, no
+  restyle; the new song's colours come when the window is seen. It reads
+  the cover's address by reference (`App::now_art`, `now_art_large`) and
+  returns early while the held song's cover still plays.
+- Background picture: while `quiet()` the picture held stays (no download,
+  blur or upload per song). A picture that fails waits 3, 6, 12, 24 s and
+  is given up on after five tries until the song changes (it retried every
+  3 s for ever). The opaque scan runs off the drawing thread.
+- `art_palettes` is let go past 1500 covers (it grew for the whole run);
+  a palette change works the tints out in place, no clone per cover;
+  `tint_for` builds no String while a cover is pending.
+- Bolder text off no longer builds the fonts twice at each start
+  (`theme::preset_bolder` before `theme::install`).
+Tests: song_colours_wait_while_nobody_looks,
+no_reveal_picture_behind_a_game_or_without_focus,
+cover_colours_are_capped_and_retinted_in_place,
+backdrop_gives_up_on_a_picture_that_never_comes. Not measured on the PC:
+the paint pause depends on `game_mode` seeing the game, as before.
+`tests/branding.rs` fails on two upstream guide pages under docs/_guide
+that still say Spotifast (not from this change); examples/ still name the
+`spotifast` crate and do not build, so run tests with `--lib --bins
+--tests`.
+
 ## Edit details from the page (1.0.10, 2026-12-11)
 
 Nick did not know Spindle could change a playlist's cover and description:

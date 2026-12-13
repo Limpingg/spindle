@@ -1024,7 +1024,12 @@ pub struct LyricsBackdrop {
     uri: Option<String>,
     requested: bool,
     retry_at: Option<Instant>,
-    pending: Option<std::sync::mpsc::Receiver<Result<Option<egui::ColorImage>, String>>>,
+    /// The picture and whether it has no see-through pixel, worked out
+    /// off the drawing thread.
+    pending: Option<std::sync::mpsc::Receiver<Result<Option<(egui::ColorImage, bool)>, String>>>,
+    /// Spindle: failed reads of `uri` in a row, for the wait before the
+    /// next and for giving up.
+    failures: u32,
     texture: Option<egui::TextureHandle>,
     /// Whether `texture` has no see-through pixel.
     opaque: bool,
@@ -1033,8 +1038,13 @@ pub struct LyricsBackdrop {
     look: Option<(u32, f32)>,
 }
 
-/// How long a backdrop whose artwork failed to download waits to ask again.
+/// How long a backdrop whose artwork failed to download waits to ask again,
+/// doubled after each failure in a row.
 const BACKDROP_RETRY: Duration = Duration::from_secs(3);
+/// Spindle: failed reads of one picture before it is given up on until the
+/// song changes. Before, a cover that never came was asked for, and the
+/// window drawn, every 3 s for ever, behind a game too.
+const BACKDROP_READS: u32 = 5;
 
 /// Spindle: what a backdrop's address starts with when it is a picture
 /// file on this computer; the path follows.
@@ -1047,6 +1057,11 @@ impl LyricsBackdrop {
             look: Some((900, 1.5)),
             ..Default::default()
         }
+    }
+
+    /// Spindle: the address of the picture shown, while one is.
+    pub fn held_uri(&self) -> Option<&str> {
+        self.texture.as_ref().and(self.uri.as_deref())
     }
 
     /// The blurred backdrop for `uri`.
@@ -1101,7 +1116,12 @@ impl LyricsBackdrop {
                 let result = match bytes {
                     Ok(bytes) => inner
                         .runtime
-                        .spawn_blocking(move || backdrop_image(&bytes, side, blur))
+                        .spawn_blocking(move || {
+                            backdrop_image(&bytes, side, blur).map(|image| {
+                                let opaque = image.pixels().iter().all(|pixel| pixel.a() == 255);
+                                (image, opaque)
+                            })
+                        })
                         .await
                         .map_err(|error| error.to_string()),
                     Err(error) => Err(error),
@@ -1113,10 +1133,9 @@ impl LyricsBackdrop {
         if let Some(receiver) = &self.pending {
             match receiver.try_recv() {
                 Ok(Ok(image)) => {
-                    self.opaque = image
-                        .as_ref()
-                        .is_some_and(|image| image.pixels().iter().all(|pixel| pixel.a() == 255));
-                    self.texture = image.map(|image| {
+                    self.failures = 0;
+                    self.opaque = image.as_ref().is_some_and(|(_, opaque)| *opaque);
+                    self.texture = image.map(|(image, _)| {
                         ctx.load_texture("lyrics-backdrop", image, egui::TextureOptions::LINEAR)
                     });
                     self.pending = None;
@@ -1127,10 +1146,13 @@ impl LyricsBackdrop {
                     // is gone stays gone; asking every 3 s redrew the
                     // window for ever.
                     let own = self.uri.as_deref().is_some_and(|uri| uri.starts_with(OWN_PICTURE));
-                    self.requested = own;
-                    if !own {
-                        self.retry_at = Some(Instant::now() + BACKDROP_RETRY);
-                        ctx.request_repaint_after(BACKDROP_RETRY);
+                    self.failures += 1;
+                    let give_up = own || self.failures >= BACKDROP_READS;
+                    self.requested = give_up;
+                    if !give_up {
+                        let wait = BACKDROP_RETRY * 2u32.pow(self.failures - 1);
+                        self.retry_at = Some(Instant::now() + wait);
+                        ctx.request_repaint_after(wait);
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -1911,6 +1933,51 @@ mod tests {
         );
 
         assert!(backdrop.texture(&ctx, &loader, None).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Spindle: a picture that never comes is asked for less often each
+    /// time and given up on after a few tries, so a dead address does not
+    /// draw the window every 3 s for ever (behind a game too).
+    #[test]
+    fn backdrop_gives_up_on_a_picture_that_never_comes() {
+        let runtime = artwork_test_runtime();
+        let dir =
+            std::env::temp_dir().join(format!("spindle-backdrop-give-up-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let loader = artwork_test_loader(&runtime, dir.clone());
+        let ctx = egui::Context::default();
+        // Nothing listens here.
+        let missing = "http://127.0.0.1:9/never";
+        let mut backdrop = LyricsBackdrop::default();
+        let mut waits = Vec::new();
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(20), async {
+                while backdrop.failures < BACKDROP_READS {
+                    let before = backdrop.failures;
+                    backdrop.texture(&ctx, &loader, Some(missing));
+                    if backdrop.failures != before {
+                        if let Some(at) = backdrop.retry_at {
+                            waits.push(at.saturating_duration_since(Instant::now()));
+                            // The test does not wait the real time out.
+                            backdrop.retry_at = Some(Instant::now());
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            })
+            .await
+            .expect("every try fails");
+        });
+        assert_eq!(waits.len() as u32, BACKDROP_READS - 1);
+        assert!(waits.windows(2).all(|pair| pair[1] > pair[0]), "{waits:?}");
+        assert!(backdrop.requested && backdrop.pending.is_none(), "given up");
+        backdrop.texture(&ctx, &loader, Some(missing));
+        assert!(backdrop.pending.is_none(), "not asked again");
+        // A new song starts afresh.
+        backdrop.texture(&ctx, &loader, Some("http://127.0.0.1:9/other"));
+        assert!(backdrop.pending.is_some());
+        assert_eq!(backdrop.failures, 0);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

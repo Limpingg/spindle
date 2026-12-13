@@ -689,6 +689,13 @@ impl WgpuWinitRunning<'_> {
                     .actions_requested
                     .iter()
                     .any(egui_winit::ActionRequested::wants_paint);
+            // Spindle: behind a game only the logic runs (a screenshot
+            // still paints).
+            let paused = super::winit_integration::paint_paused(window)
+                && !viewport
+                    .actions_requested
+                    .iter()
+                    .any(egui_winit::ActionRequested::wants_paint);
 
             {
                 profiling::scope!("set_window");
@@ -701,6 +708,7 @@ impl WgpuWinitRunning<'_> {
             let mut raw_input = egui_winit.take_egui_input(window);
 
             let show_ui = mode == PassMode::Full
+                && !paused
                 && (is_visible || is_viewport_or_descendant_visible(viewports, viewport_id));
 
             integration.pre_update();

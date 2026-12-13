@@ -101,6 +101,9 @@ const ARRANGE_NEXT_UP_LIMIT: usize = 100;
 /// doubling after each failure, and how many times it is read in all.
 const ACCENT_RETRY: Duration = Duration::from_secs(5);
 const ACCENT_READS: u32 = 3;
+/// Spindle: covers whose colours are kept before all are let go (the
+/// covers on screen are read again).
+const ART_PALETTES_MAX: usize = 1500;
 
 /// A cover whose colour could not be read: how often it failed, and when to
 /// ask for it again.
@@ -1814,6 +1817,7 @@ impl App {
     /// Per-window setup: fonts, icons, loaders, theme. Called every time a
     /// window is (re)created around this long-lived application state.
     pub fn attach(&mut self, ctx: &egui::Context) {
+        theme::preset_bolder(self.settings.bolder_text);
         theme::install(ctx);
         ctx.add_bytes_loader(std::sync::Arc::new(self.backend.art().clone()));
         ctx.add_image_loader(std::sync::Arc::new(self.backend.art().scaler()));
@@ -2953,14 +2957,36 @@ impl App {
         }
     }
 
+    /// Spindle: the playing cover's small address (or its large one),
+    /// borrowed from this pass's song when there is one, rather than a
+    /// copy of the whole song each time a frame asks.
+    pub(crate) fn now_art(&self) -> Option<std::borrow::Cow<'_, str>> {
+        if let Some(now) = &self.frame_now {
+            return now
+                .art_small
+                .as_deref()
+                .or(now.art_url.as_deref())
+                .map(std::borrow::Cow::Borrowed);
+        }
+        let now = self.now_playing()?;
+        now.art_small.or(now.art_url).map(std::borrow::Cow::Owned)
+    }
+
+    /// Spindle: the playing cover's large address, borrowed the same way.
+    pub(crate) fn now_art_large(&self) -> Option<std::borrow::Cow<'_, str>> {
+        if let Some(now) = &self.frame_now {
+            return now.art_url.as_deref().map(std::borrow::Cow::Borrowed);
+        }
+        self.now_playing()?.art_url.map(std::borrow::Cow::Owned)
+    }
+
     /// The colour to tint the interface with, from the playing art.
     pub fn now_playing_tint(&self) -> Option<Color32> {
         if !self.settings.accent_from_art {
             return None;
         }
-        let now = self.now_playing()?;
-        let url = now.art_small.or(now.art_url)?;
-        self.accents.get(&url).copied()
+        let url = self.now_art()?;
+        self.accents.get(url.as_ref()).copied()
     }
 
     /// The playing art's colours, the accent first, for the visualizer.
@@ -2988,7 +3014,7 @@ impl App {
         {
             return None;
         }
-        if self.accent_pending.insert(url.to_string()) {
+        if !self.accent_pending.contains(url) && self.accent_pending.insert(url.to_string()) {
             self.backend.send(Command::Accent {
                 url: url.to_string(),
             });
@@ -3357,6 +3383,12 @@ impl App {
                         Ok(palette) => {
                             self.accent_failed.remove(&url);
                             if let Some(&color) = palette.first() {
+                                // Spindle: a long run read thousands of
+                                // covers and kept every one.
+                                if self.art_palettes.len() >= ART_PALETTES_MAX {
+                                    self.art_palettes.clear();
+                                    self.accents.clear();
+                                }
                                 let tint = self.palette.tint_from_art(color);
                                 self.art_palettes.insert(url.clone(), palette);
                                 self.accents.insert(url, tint);
@@ -6352,13 +6384,24 @@ impl App {
     /// last song's colours stay until the next cover's are read, so the
     /// window never falls back to the chosen theme between two songs.
     fn sync_song_theme(&mut self, ctx: &egui::Context) {
+        // Spindle: nobody sees the colours behind a game or in the tray, so
+        // they wait for the window to be seen: no cover read, no restyle.
+        if self.settings.theme_follows_song && self.quiet() {
+            return;
+        }
         let was = self.song_theme.is_some();
+        // The held song's cover changes nothing: no copy of the song.
+        if self.settings.theme_follows_song
+            && let Some((held, _)) = &self.song_theme
+            && self.now_art().as_deref() == Some(held.as_str())
+        {
+            return;
+        }
         let url = self
             .settings
             .theme_follows_song
-            .then(|| self.now_playing())
-            .flatten()
-            .and_then(|now| now.art_small.or(now.art_url));
+            .then(|| self.now_art().map(std::borrow::Cow::into_owned))
+            .flatten();
         match url {
             None => self.song_theme = None,
             // A cover with no colour to give: the chosen theme shows.
@@ -6445,7 +6488,12 @@ impl App {
         if self.applied_dark != Some(dark) || self.palette != palette {
             // The first colours need no reveal, and the mini player's window
             // is drawn by its skin.
+            // Spindle: the reveal takes a picture of the whole window off
+            // the GPU and fades over it; not for a window nobody is
+            // looking at (behind a game, in the tray, another app focused).
             if self.reveal_theme_changes
+                && !self.quiet()
+                && self.window_focused
                 && !self.motion.reduced()
                 && self.applied_dark.is_some()
                 && !self.settings.winamp_window
@@ -6466,14 +6514,13 @@ impl App {
             // change meant a download and a decode per visible cover at
             // each song while the colours follow the song.
             self.applied_dark = Some(dark);
-            self.accents = self
-                .art_palettes
-                .iter()
-                .filter_map(|(url, colours)| {
-                    let colour = colours.first()?;
-                    Some((url.clone(), self.palette.tint_from_art(*colour)))
-                })
-                .collect();
+            // In place: every key of `accents` came from `art_palettes`.
+            let palette = self.palette;
+            for (url, tint) in &mut self.accents {
+                if let Some(colour) = self.art_palettes.get(url).and_then(|colours| colours.first()) {
+                    *tint = palette.tint_from_art(*colour);
+                }
+            }
         }
     }
 
@@ -16605,7 +16652,19 @@ impl App {
             !self.window_hidden && !ctx.input(|input| input.viewport().minimized.unwrap_or(false));
         let focused = ctx.input(|input| input.viewport().focused.unwrap_or(true));
         // Spindle: a window behind a fullscreen game is as good as hidden.
+        let was_covered = self.game_covered;
         self.game_covered = shown && !focused && self.game_mode.covered();
+        // Spindle: and is not drawn at all. Windows never says such a
+        // window is hidden, so each pass behind a game drew and presented
+        // the whole window on the game's GPU. eframe runs the logic alone
+        // while this is set (never for a focused window), and the first
+        // pass after the game lets go draws at once.
+        if was_covered != self.game_covered {
+            eframe::set_paint_paused(self.game_covered);
+            if !self.game_covered {
+                ctx.request_repaint();
+            }
+        }
         let shown = shown && !self.game_covered;
         let budget = crate::power::budget(conditions, shown, focused);
         if budget != self.budget {
@@ -28463,6 +28522,138 @@ mod tests {
         assert_eq!(app.palette.window, Palette::light().window);
         assert_eq!(app.palette.accent, egui::Color32::from_rgb(1, 2, 3));
         assert_eq!(app.palette.gutter(), Palette::light().gutter());
+    }
+
+    /// Spindle: behind a game or in the tray a new song's cover changes
+    /// no colours and asks for nothing: the window is restyled only once
+    /// someone can see it.
+    #[test]
+    fn song_colours_wait_while_nobody_looks() {
+        let mut app = test_app("song-theme-quiet");
+        app.backend.shutdown();
+        app.reveal_theme_changes = false;
+        let ctx = egui::Context::default();
+        app.settings = Settings::default();
+        app.settings.theme_follows_song = true;
+        let playing = |art: &str| NowPlaying {
+            local: true,
+            device_name: None,
+            device_kind: None,
+            uri: "spotify:track:playing".into(),
+            id: None,
+            title: String::new(),
+            artists: Vec::new(),
+            subtitle: String::new(),
+            album_name: String::new(),
+            album_id: None,
+            show_id: None,
+            art_url: Some(art.into()),
+            art_small: None,
+            duration_ms: 200_000,
+            position_ms: 0,
+            playing: true,
+            loading: false,
+            shuffle: false,
+            repeat: RepeatMode::Off,
+            volume_percent: 50,
+            can_control: true,
+            can_set_volume: true,
+            is_episode: false,
+            resuming: false,
+        };
+        let blue = vec![[0x20, 0x50, 0xc0], [0xf0, 0x80, 0x10]];
+        let red = vec![[0xc0, 0x20, 0x30]];
+        app.art_palettes.insert("blue".into(), blue.clone());
+        app.art_palettes.insert("red".into(), red.clone());
+        app.frame_now = Some(playing("blue"));
+        app.apply_theme(&ctx);
+        let blue_theme = crate::spindle_themes::from_colours(&blue).unwrap();
+        assert_eq!(app.palette, blue_theme);
+
+        app.game_covered = true;
+        app.frame_now = Some(playing("red"));
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette, blue_theme, "held behind the game");
+        app.frame_now = Some(playing("unread"));
+        app.apply_theme(&ctx);
+        assert!(app.accent_pending.is_empty(), "no cover read behind the game");
+
+        app.game_covered = false;
+        app.frame_now = Some(playing("red"));
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette, crate::spindle_themes::from_colours(&red).unwrap());
+    }
+
+    /// Spindle: the reveal's picture of the window is taken only while
+    /// someone is looking at it; otherwise the colours change at once.
+    #[test]
+    fn no_reveal_picture_behind_a_game_or_without_focus() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("theme-reveal-quiet");
+        app.reveal_theme_changes = true;
+        let frame = |app: &mut App, time: f64| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| app.apply_theme(ui.ctx()),
+            );
+            output.textures_delta.clear();
+            output
+        };
+        let screenshot = |output: &egui::FullOutput| {
+            output
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .is_some_and(|viewport| {
+                    viewport
+                        .commands
+                        .iter()
+                        .any(|command| matches!(command, egui::ViewportCommand::Screenshot(_)))
+                })
+        };
+        ctx.set_theme(egui::ThemePreference::Dark);
+        frame(&mut app, 0.0);
+
+        app.game_covered = true;
+        ctx.set_theme(egui::ThemePreference::Light);
+        let output = frame(&mut app, 0.1);
+        assert!(!screenshot(&output), "no picture behind a game");
+        assert_eq!(app.palette, Palette::light(), "applied at once");
+
+        app.game_covered = false;
+        app.window_focused = false;
+        ctx.set_theme(egui::ThemePreference::Dark);
+        let output = frame(&mut app, 0.2);
+        assert!(!screenshot(&output), "no picture while another app has focus");
+        assert_eq!(app.palette, Palette::dark());
+    }
+
+    /// Spindle: the tints are worked out again in place on a colour change,
+    /// and a long run's cover colours are let go past their cap.
+    #[test]
+    fn cover_colours_are_capped_and_retinted_in_place() {
+        let mut app = test_app("art-palettes-cap");
+        app.backend.shutdown();
+        for index in 0..ART_PALETTES_MAX {
+            let url = format!("cover-{index}");
+            app.art_palettes.insert(url.clone(), vec![[200, 30, 30]]);
+            app.accents.insert(url, egui::Color32::BLACK);
+        }
+        let ctx = egui::Context::default();
+        app.reveal_theme_changes = false;
+        app.apply_theme(&ctx);
+        assert!(
+            app.accents.values().all(|tint| *tint != egui::Color32::BLACK),
+            "every tint worked out again"
+        );
+        app.handle_backend_events(vec![Event::Accent {
+            url: "one-more".into(),
+            palette: Ok(vec![[30, 200, 30]]),
+        }]);
+        assert_eq!(app.art_palettes.len(), 1);
+        assert_eq!(app.accents.len(), 1);
     }
 
     #[test]

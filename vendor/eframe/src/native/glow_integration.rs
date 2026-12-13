@@ -694,6 +694,13 @@ impl GlowWinitRunning<'_> {
                     .actions_requested
                     .iter()
                     .any(egui_winit::ActionRequested::wants_paint);
+            // Spindle: behind a game only the logic runs (a screenshot
+            // still paints).
+            let paused = super::winit_integration::paint_paused(window)
+                && !viewport
+                    .actions_requested
+                    .iter()
+                    .any(egui_winit::ActionRequested::wants_paint);
 
             let Some(egui_winit) = viewport.egui_winit.as_mut() else {
                 return Ok(EventResult::Wait);
@@ -702,6 +709,7 @@ impl GlowWinitRunning<'_> {
             let viewport_ui_cb = viewport.viewport_ui_cb.clone();
 
             let show_ui = mode == PassMode::Full
+                && !paused
                 && (is_visible
                     || is_viewport_or_descendant_visible(&glutin.viewports, viewport_id));
 

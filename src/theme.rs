@@ -485,6 +485,13 @@ pub fn set_bolder(ctx: &egui::Context, on: bool) {
     }
 }
 
+/// Spindle: sets the bolder face before the window's fonts are first
+/// installed, so a listener with Bolder text off does not have the fonts
+/// built twice at each start.
+pub fn preset_bolder(on: bool) {
+    BOLDER.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn regular(size: f32) -> egui::FontId {
     if bolder() {
         return fastframe_fonts::Weight::Medium.font_id(size);

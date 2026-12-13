@@ -17,6 +17,25 @@ pub fn is_invisible_or_minimized(window: &Window) -> bool {
     window.is_visible() == Some(false) || window.is_minimized() == Some(true)
 }
 
+/// Spindle: set while the app's window sits behind another app's
+/// fullscreen window (a game). Windows never reports such a window as
+/// occluded, so without this every pass drew and presented the whole
+/// window on the GPU the game was using.
+static PAINT_PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Spindle: asks for logic only passes, with nothing drawn or presented,
+/// until it is called with `false`. A window with the keyboard focus is
+/// always painted, so a click or key that brings it forward is never
+/// taken by a pass that draws nothing.
+pub fn set_paint_paused(paused: bool) {
+    PAINT_PAUSED.store(paused, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Spindle: whether `window` gets a logic only pass (`set_paint_paused`).
+pub fn paint_paused(window: &Window) -> bool {
+    PAINT_PAUSED.load(std::sync::atomic::Ordering::Relaxed) && !window.has_focus()
+}
+
 /// Tells winit that we stopped presenting to this window because it is occluded,
 /// so winit may commit the surface on our behalf.
 ///
