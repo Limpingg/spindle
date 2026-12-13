@@ -2378,6 +2378,11 @@ impl Worker {
             self.events.clone(),
             self.waker.clone(),
         ));
+        // Spindle: the account snapshots are written in order on a writer
+        // of their own. Awaited here, each write's flush to disk (two on a
+        // Mac) held up every command behind it, plays and reads included.
+        let (snapshot_writes, snapshot_jobs) = mpsc::unbounded_channel();
+        let snapshot_writer = tokio::spawn(store_account_snapshots(snapshot_jobs));
         while let Some(command) = commands.recv().await {
             if self.restoring_proxy
                 && !matches!(
@@ -2641,13 +2646,14 @@ impl Worker {
                         self.emit(Event::Error("Could not remove Soloist pairing data. Check the application state directory's permissions.".into()));
                     }
                     // The account caches go in command order, so nothing a
-                    // sign-in after this stores goes with them. This loop
-                    // writes the snapshots, so they go now. The playlist
+                    // sign-in after this stores goes with them. The snapshot
+                    // writer takes jobs in command order, so the removal
+                    // queues ahead of the next account's writes. The playlist
                     // pages queue behind a page still being written and
                     // ahead of the next account's.
-                    for dir in self.dirs.account_snapshot_dirs() {
-                        log_cache_removal(&dir, tokio::fs::remove_dir_all(&dir).await);
-                    }
+                    let _ = snapshot_writes.send(SnapshotJob::Remove(
+                        self.dirs.account_snapshot_dirs().into_iter().collect(),
+                    ));
                     let purge = PlaylistCacheJob::Purge(self.dirs.playlist_cache_dir());
                     if cache_writes.send(purge).await.is_err() {
                         log::warn!("unable to remove the playlist caches: writer unavailable");
@@ -3089,9 +3095,7 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.liked_songs_cache_file(&cache.account_id);
-                        if let Err(error) = crate::liked::write(&path, &cache).await {
-                            log::warn!("unable to store Liked Songs cache: {error}");
-                        }
+                        queue_snapshot(&snapshot_writes, path, &cache, "Liked Songs cache");
                     }
                 }
                 Command::LoadAccountCaches { generation } => {
@@ -3121,9 +3125,7 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.library_cache_file(&cache.account_id);
-                        if let Err(error) = crate::account_cache::write(&path, &cache).await {
-                            log::warn!("unable to store the playlist list cache: {error}");
-                        }
+                        queue_snapshot(&snapshot_writes, path, &cache, "the playlist list cache");
                     }
                 }
                 Command::StoreHomeCache(cache) => {
@@ -3133,9 +3135,7 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.home_cache_file(&cache.account_id);
-                        if let Err(error) = crate::account_cache::write(&path, &cache).await {
-                            log::warn!("unable to store the Home cache: {error}");
-                        }
+                        queue_snapshot(&snapshot_writes, path, &cache, "the Home cache");
                     }
                 }
                 Command::AlbumTypes(uris) => self.fetch_album_types(uris),
@@ -3253,6 +3253,8 @@ impl Worker {
         self.stop_soloist().await;
         drop(cache_writes);
         let _ = cache_writer.await;
+        drop(snapshot_writes);
+        let _ = snapshot_writer.await;
     }
 
     async fn stop_soloist(&mut self) {
@@ -3433,7 +3435,24 @@ impl Worker {
                 tries += 1;
                 let check = crate::api::client::unseen(client.me());
                 let checked = if tries == 1 {
-                    crate::api::client::impatient(check).await
+                    let check = crate::api::client::impatient(check);
+                    // Spindle: on a half dead network the check could wait
+                    // out the 8 s connect and 30 s request timeouts before
+                    // the remembered account was looked at. With one on
+                    // file the wait is capped; a cut short check counts as
+                    // no answer, so the remembered account signs in.
+                    if remembered_verified_user(&remembered_path, &remembered_key)
+                        .await
+                        .is_some()
+                    {
+                        tokio::time::timeout(SIGN_IN_CHECK_WAIT, check)
+                            .await
+                            .unwrap_or_else(|_| {
+                                Err(ApiError::Network("the sign-in check is slow".into()))
+                            })
+                    } else {
+                        check.await
+                    }
                 } else {
                     check.await
                 };
@@ -7528,6 +7547,48 @@ fn read_incremental_playlist_cache_file(path: &std::path::Path) -> std::io::Resu
 }
 
 /// Keep writes in command order without making the command loop wait for disk.
+/// Spindle: a job for the account snapshot writer.
+enum SnapshotJob {
+    Write(std::path::PathBuf, Vec<u8>, &'static str),
+    Remove(Vec<std::path::PathBuf>),
+}
+
+fn queue_snapshot<T: serde::Serialize>(
+    writes: &mpsc::UnboundedSender<SnapshotJob>,
+    path: std::path::PathBuf,
+    cache: &T,
+    what: &'static str,
+) {
+    match serde_json::to_vec(cache) {
+        Ok(bytes) => {
+            let _ = writes.send(SnapshotJob::Write(path, bytes, what));
+        }
+        Err(error) => log::warn!("unable to store {what}: {error}"),
+    }
+}
+
+/// Spindle: writes the account snapshots (Home, the playlist list, Liked
+/// Songs) one at a time in the order they were asked for, each replaced
+/// whole, off the command loop.
+async fn store_account_snapshots(mut jobs: mpsc::UnboundedReceiver<SnapshotJob>) {
+    while let Some(job) = jobs.recv().await {
+        match job {
+            SnapshotJob::Write(path, bytes, what) => {
+                let written =
+                    tokio::task::spawn_blocking(move || fastframe_file::write(&path, bytes)).await;
+                if let Err(error) = written.map_err(std::io::Error::other).and_then(|r| r) {
+                    log::warn!("unable to store {what}: {error}");
+                }
+            }
+            SnapshotJob::Remove(dirs) => {
+                for dir in dirs {
+                    log_cache_removal(&dir, tokio::fs::remove_dir_all(&dir).await);
+                }
+            }
+        }
+    }
+}
+
 async fn store_playlist_caches(
     mut writes: mpsc::Receiver<PlaylistCacheJob>,
     events: std::sync::mpsc::Sender<Event>,
@@ -11466,6 +11527,10 @@ async fn remember_verified_user(path: &std::path::Path, key: &str, user: &User) 
     let path = path.to_owned();
     let _ = tokio::task::spawn_blocking(move || fastframe_file::write(&path, bytes)).await;
 }
+
+/// Spindle: how long the first sign-in check may take before a remembered
+/// account signs in in its place.
+const SIGN_IN_CHECK_WAIT: Duration = Duration::from_secs(3);
 
 async fn remembered_verified_user(path: &std::path::Path, key: &str) -> Option<User> {
     let bytes = tokio::fs::read(path).await.ok()?;

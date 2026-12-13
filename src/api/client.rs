@@ -114,6 +114,8 @@ pub struct WebTokens {
     remember: std::sync::atomic::AtomicBool,
     storage_error: std::sync::Arc<dyn Fn(crate::credentials::Error) + Send + Sync>,
     source: ApiSource,
+    /// Spindle: Spotify's token address; tests point it at a local server.
+    token_url: String,
 }
 
 impl WebTokens {
@@ -131,6 +133,7 @@ impl WebTokens {
             remember: std::sync::atomic::AtomicBool::new(false),
             storage_error,
             source,
+            token_url: crate::auth::TOKEN_URL.to_string(),
         })
     }
 
@@ -149,7 +152,31 @@ impl WebTokens {
     /// A valid access token, refreshing first when it is close to expiry or
     /// when `rejected`, the token a 401 refused, is still the current one. A
     /// request that finds the token already replaced reuses the new one.
-    async fn access_token(&self, rejected: Option<&str>) -> Result<String> {
+    ///
+    /// Spindle: Spotify hands out a new refresh token with each refresh and
+    /// may retire the old one, so a refresh must finish even when its asker
+    /// is dropped (a search is aborted at every key press, and reads run
+    /// under timeouts). Dropped after Spotify answered but before the answer
+    /// was kept, the new token was lost and the next refresh asked with the
+    /// retired one, which signs the listener out. The refresh therefore runs
+    /// on a task of its own that no asker can cut short.
+    async fn access_token(self: &std::sync::Arc<Self>, rejected: Option<&str>) -> Result<String> {
+        // A fresh token needs no task.
+        if let Ok(guard) = self.token.try_lock()
+            && rejected.is_none_or(|token| token != guard.access_token)
+            && !guard.needs_refresh()
+            && self.lease.current()
+        {
+            return Ok(guard.access_token.clone());
+        }
+        let this = std::sync::Arc::clone(self);
+        let rejected = rejected.map(str::to_owned);
+        tokio::spawn(async move { this.refresh_locked(rejected.as_deref()).await })
+            .await
+            .unwrap_or_else(|error| Err(ApiError::Network(format!("token refresh task: {error}"))))
+    }
+
+    async fn refresh_locked(&self, rejected: Option<&str>) -> Result<String> {
         let mut guard = self.token.lock().await;
         let force = rejected.is_some_and(|token| token == guard.access_token);
         if !self.lease.current() {
@@ -160,8 +187,9 @@ impl WebTokens {
         if force || guard.needs_refresh() {
             let client_id = guard.client_id.clone();
             let refresh_token = guard.refresh_token.clone();
-            match crate::auth::refresh(
+            match crate::auth::refresh_at(
                 &self.http.client().map_err(ApiError::Network)?,
+                &self.token_url,
                 &client_id,
                 &refresh_token,
             )
@@ -403,7 +431,15 @@ pub struct ApiClient {
     artist_albums_limit: u32,
     source: ApiSource,
     activity: Arc<NetActivity>,
+    /// Spindle: until when a Development Mode quota refusal rests this app,
+    /// and how long that rest was.
+    quota_rest: Mutex<Option<(Instant, Duration)>>,
 }
+
+/// Spindle: the first rest after a quota refusal, doubled while each first
+/// request after a rest is refused again, up to `QUOTA_REST_MAX`.
+const QUOTA_REST: Duration = Duration::from_secs(60);
+const QUOTA_REST_MAX: Duration = Duration::from_secs(30 * 60);
 
 impl ApiClient {
     /// Give one authorized source independent foreground and background request budgets.
@@ -428,6 +464,33 @@ impl ApiClient {
             artist_albums_limit,
             source,
             activity,
+            quota_rest: Mutex::new(None),
+        }
+    }
+
+    /// Spindle: whether a quota refusal still rests this app. Every request
+    /// went out and was refused again, two a read where the shared app
+    /// answers in its place, and a 15 s poll for ever where it cannot.
+    pub fn quota_resting(&self) -> bool {
+        self.quota_rest
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some_and(|(until, _)| until > Instant::now())
+    }
+
+    fn note_quota(&self, retry_after: Duration) {
+        let mut rest = self.quota_rest.lock().unwrap_or_else(|p| p.into_inner());
+        let next = rest
+            .map_or(QUOTA_REST, |(_, last)| (last * 2).min(QUOTA_REST_MAX))
+            .max(retry_after.min(QUOTA_REST_MAX));
+        *rest = Some((Instant::now() + next, next));
+    }
+
+    /// Spindle: a new Client ID or an answered request ends the rest.
+    pub(crate) fn clear_quota_rest(&self) {
+        let mut rest = self.quota_rest.lock().unwrap_or_else(|p| p.into_inner());
+        if rest.is_some() {
+            *rest = None;
         }
     }
 
@@ -632,6 +695,9 @@ impl ApiClient {
             format!("{base}{path}")
         };
         let provider = self.provider()?;
+        if self.quota_resting() {
+            return Err(ApiError::QuotaExhausted);
+        }
         let started = Instant::now();
         // This is one logical request even when it waits for another request
         // or for a Retry-After cooldown. Keep the interface's activity signal
@@ -687,6 +753,8 @@ impl ApiClient {
                     .map_or(Duration::from_secs(1), Duration::from_secs);
                 let text = response.text().await.unwrap_or_default();
                 if is_quota_exhausted(&text) {
+                    self.note_quota(wait);
+                    log::warn!("Spotify quota refused source={}; resting it", self.source);
                     return Err(ApiError::QuotaExhausted);
                 }
                 // A rejected queue append is safe to retry. Keep its place
@@ -730,6 +798,7 @@ impl ApiClient {
                 started.elapsed().as_millis()
             );
             if status.is_success() {
+                self.clear_quota_rest();
                 return Ok(text);
             }
             let message = serde_json::from_str::<ApiErrorBody>(&text)
@@ -1755,6 +1824,72 @@ mod tests {
         );
     }
 
+    /// Spindle: a refresh whose asker is dropped (a search aborted at the
+    /// next key press) still keeps Spotify's new tokens. Before, the answer
+    /// was lost and the next refresh sent the retired refresh token.
+    #[tokio::test]
+    async fn a_refresh_finishes_when_its_asker_is_dropped() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let root =
+            std::env::temp_dir().join(format!("spindle-refresh-dropped-{}", std::process::id()));
+        let store = crate::credentials::Store::in_memory(crate::paths::AppDirs {
+            config: root.join("config"),
+            state: root.join("state"),
+            cache: root.join("cache"),
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (asked, asked_rx) = tokio::sync::oneshot::channel::<()>();
+        let (release, release_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buffer = vec![0u8; 4096];
+            let read = socket.read(&mut buffer).await.unwrap();
+            let request = String::from_utf8_lossy(&buffer[..read]).to_string();
+            let _ = asked.send(());
+            let _ = release_rx.await;
+            let body = r#"{"access_token":"new-access","token_type":"Bearer","expires_in":3600,"refresh_token":"rotated"}"#;
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+            request
+        });
+        let mut tokens = WebTokens::new(
+            crate::http::plain_client(),
+            crate::auth::StoredToken {
+                client_id: "dummy-client".into(),
+                access_token: "old-access".into(),
+                refresh_token: "old-refresh".into(),
+                expires_at: 0,
+                scope: String::new(),
+            },
+            store.lease(crate::credentials::Slot::Shared),
+            ApiSource::Shared,
+            std::sync::Arc::new(|_| {}),
+        );
+        std::sync::Arc::get_mut(&mut tokens).unwrap().token_url = format!("http://{address}/api/token");
+        let asker = tokio::spawn({
+            let tokens = std::sync::Arc::clone(&tokens);
+            async move { tokens.access_token(None).await }
+        });
+        asked_rx.await.unwrap();
+        // The asker goes away while Spotify is still answering.
+        asker.abort();
+        let _ = asker.await;
+        release.send(()).unwrap();
+        let request = server.await.unwrap();
+        assert!(request.contains("refresh_token=old-refresh"), "{request}");
+        let token = tokio::time::timeout(Duration::from_secs(5), tokens.access_token(None))
+            .await
+            .expect("no second refresh with the retired token")
+            .unwrap();
+        assert_eq!(token, "new-access");
+        assert_eq!(tokens.token.lock().await.refresh_token, "rotated");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[tokio::test]
     async fn revoked_provider_cannot_return_or_persist_its_token() {
         let root =
@@ -2211,6 +2346,49 @@ mod tests {
         assert!(!is_quota_exhausted(
             r#"{"error":{"status":429,"message":"Too many requests"}}"#
         ));
+    }
+
+    /// Spindle: a quota refusal rests the app, so the next read does not
+    /// go out to be refused again; the rest grows while refusals continue
+    /// and an answered request ends it.
+    #[tokio::test]
+    async fn a_quota_refusal_rests_the_app() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buffer = vec![0u8; 4096];
+            let _ = socket.read(&mut buffer).await.unwrap();
+            let body = r#"{"error":{"status":429,"reason":"QUOTA_EXCEEDED"}}"#;
+            let reply = format!(
+                "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket.write_all(reply.as_bytes()).await.unwrap();
+            // A second request would be accepted here.
+            tokio::time::timeout(Duration::from_millis(300), listener.accept())
+                .await
+                .is_ok()
+        });
+        let client = client_with_token(Some(format!("http://{address}")), "test-only");
+        for _ in 0..2 {
+            assert!(matches!(
+                client.send(Method::GET, "/ping", &[], None).await,
+                Err(ApiError::QuotaExhausted)
+            ));
+        }
+        assert!(!server.await.unwrap(), "the second read never went out");
+        assert!(client.quota_resting());
+
+        let held = |client: &ApiClient| client.quota_rest.lock().unwrap().map(|(_, rest)| rest);
+        assert_eq!(held(&client), Some(QUOTA_REST));
+        client.note_quota(Duration::ZERO);
+        assert_eq!(held(&client), Some(QUOTA_REST * 2));
+        client.note_quota(Duration::from_secs(10 * 3600));
+        assert_eq!(held(&client), Some(QUOTA_REST_MAX));
+        client.clear_quota_rest();
+        assert!(!client.quota_resting());
     }
 
     #[test]

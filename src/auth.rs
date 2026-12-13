@@ -65,7 +65,7 @@ pub const WEB_SCOPES: &[&str] = &[
 ];
 
 const AUTHORIZE_URL: &str = "https://accounts.spotify.com/authorize";
-const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
+pub(crate) const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// A browser sends its request line at once; anything slower or longer is
 /// not the redirect, and must not hold the listener while the user waits.
@@ -321,8 +321,19 @@ pub async fn refresh(
     client_id: &str,
     refresh_token: &str,
 ) -> std::result::Result<TokenResponse, TokenEndpointError> {
-    token_request(
+    refresh_at(http, TOKEN_URL, client_id, refresh_token).await
+}
+
+/// Spindle: `refresh` against another token address (tests).
+pub async fn refresh_at(
+    http: &reqwest::Client,
+    url: &str,
+    client_id: &str,
+    refresh_token: &str,
+) -> std::result::Result<TokenResponse, TokenEndpointError> {
+    token_request_at(
         http,
+        url,
         &[
             ("client_id", client_id),
             ("grant_type", "refresh_token"),
@@ -346,8 +357,16 @@ async fn token_request(
     http: &reqwest::Client,
     form: &[(&str, &str)],
 ) -> std::result::Result<TokenResponse, TokenEndpointError> {
+    token_request_at(http, TOKEN_URL, form).await
+}
+
+async fn token_request_at(
+    http: &reqwest::Client,
+    url: &str,
+    form: &[(&str, &str)],
+) -> std::result::Result<TokenResponse, TokenEndpointError> {
     let response = http
-        .post(TOKEN_URL)
+        .post(url)
         .form(form)
         .send()
         .await

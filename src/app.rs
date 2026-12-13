@@ -7815,6 +7815,17 @@ impl App {
                     }
                     let filter = page.filter;
                     self.load_artist_albums(&id, filter);
+                    // Spindle: Popular goes out with the header, not a round
+                    // trip after it (seconds while the shared app waits out
+                    // a throttle). The header's answer still asks when this
+                    // could not.
+                    if self
+                        .artist_pages
+                        .get(&id)
+                        .is_some_and(|page| page.top_tracks.needs_load())
+                    {
+                        self.request_artist_top_tracks(&id);
+                    }
                     if page_related_needs_load(&self.artist_pages, &id) {
                         if let Some(page) = self.artist_pages.get_mut(&id) {
                             page.related = Loadable::Loading;

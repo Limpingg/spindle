@@ -852,6 +852,43 @@ that still say Spotifast (not from this change); examples/ still name the
 `spotifast` crate and do not build, so run tests with `--lib --bins
 --tests`.
 
+## Networking: tokens, quota and the command loop (1.0.17, 2026-12-13)
+
+Nick: "focus on networking". Three read only reviewers checked the items
+1.0.15 reported and did not build. Built:
+- Token refresh on its own task (`WebTokens::access_token` spawns
+  `refresh_locked`, a fresh token takes a `try_lock` fast path). Spotify
+  hands out a new refresh token with each refresh; a search aborted at the
+  next key press, or a read under a timeout, could drop the refresh after
+  Spotify answered and before the new token was kept, so the next refresh
+  sent a retired token and signed the listener out. `WebTokens::token_url`
+  and `auth::refresh_at` let a test point it at a local server
+  (a_refresh_finishes_when_its_asker_is_dropped). The lock is still held
+  for the refresh itself.
+- Quota rest (`ApiClient::quota_rest`): a Development Mode QUOTA_EXCEEDED
+  rests that app 60 s, doubled while the first request after each rest is
+  refused again, 30 minutes at most, ended by any answered request or a
+  new Client ID (each verification makes a new client). While it rests,
+  requests return QuotaExhausted without going out and `client_for` sends
+  the personal app's reads to the shared app when that is Ready. Before,
+  each read went to the refused app first, and listeners with no shared
+  grant kept polling it every 15 s (a_quota_refusal_rests_the_app).
+- Home, playlist list and Liked Songs snapshots are written by
+  `store_account_snapshots`, an ordered writer off the backend's command
+  loop (each write's flush held every command up, plays included). Sign
+  out queues the folders' removal on the same writer, so a sign-in right
+  after still keeps its own; Shutdown drains it.
+- Artist pages ask for Popular with the header (the header's answer still
+  asks when that could not), one round trip sooner.
+- The first sign-in check waits 3 s at most (`SIGN_IN_CHECK_WAIT`) when a
+  remembered account is on file, then signs in with it; on a half dead
+  network it waited out the 8 s connect and 30 s request timeouts.
+Not built: EP checks one at a time (changing it edits Spotifast's own
+album_type_lookup tests, which would conflict at every merge), Save log on
+a thread (not networking), Jam over the dealer push.
+`demo::tests::storage_shows_measured_sizes_and_refreshes_after_clearing`
+fails under load (a Windows build alongside) and passes alone.
+
 ## Edit details from the page (1.0.10, 2026-12-11)
 
 Nick did not know Spindle could change a playlist's cover and description:

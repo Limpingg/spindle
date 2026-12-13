@@ -430,6 +430,15 @@ impl ApiGateway {
             log::info!("playlist search on the personal app while the shared app waits");
             source = ApiSource::Personal;
         }
+        // Spindle: a personal app resting after a quota refusal would only
+        // be refused again; the shared app answers meanwhile.
+        if source == ApiSource::Personal
+            && matches!(self.state(ApiSource::Shared), SessionState::Ready { .. })
+            && self.personal.client().quota_resting()
+        {
+            log::debug!("personal app resting after a quota refusal; {operation:?} on the shared app");
+            source = ApiSource::Shared;
+        }
         'route: loop {
             let session = self.session(source);
             let generation = match source {
