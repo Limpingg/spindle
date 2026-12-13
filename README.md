@@ -24,8 +24,9 @@ audio device.
   listening to
 - Equalizer
 - Themes: twenty-three of Spindle's own (Blackout, Midnight, Neon, Igor,
-  Flower Boy and more), your own accent colour, a palette file you write, and the
-  cover of the song playing or a picture of your own behind the page
+  Flower Boy and more), your own accent colour, a palette file you write,
+  colours that follow the cover of each song, and the cover of the song
+  playing or a picture of your own behind the page
 - Updates itself when a new version comes out
 
 Spindle is not affiliated with Spotify.

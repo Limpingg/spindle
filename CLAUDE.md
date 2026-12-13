@@ -658,6 +658,21 @@ program running as the user can read the files (Spotify grants, never the
 password); he was told. The certificate signing stays in the workflow,
 harmless. Windows and Linux are unchanged. Not seen on the Mac yet.
 
+## Colours follow the song (1.0.12, 2026-12-12)
+
+Nick asked for the theme colours on the song playing, changing with each
+song and its cover. Settings > Appearance > "Colours follow the song"
+(`settings.theme_follows_song`, off by default since it replaces the
+chosen theme while a song plays): `App::sync_song_theme`, run from
+`apply_theme`, makes a whole palette from the playing cover's colours
+(`spindle_themes::from_colours` over `art_palettes`, the same dark panes
+and bright accent as My Picture through the shared `palette_text`) and
+holds it in `App::song_theme`. The last song's colours stay until the next
+cover is read; a cover with no colour, or nothing playing, shows the
+chosen theme. It is always a dark theme and leads the listener's own
+accent colour. `--demo-show song-theme`. Tested by unit tests only; never
+seen on a screen here, and Nick has to turn the switch on.
+
 ## Edit details from the page (1.0.10, 2026-12-11)
 
 Nick did not know Spindle could change a playlist's cover and description:

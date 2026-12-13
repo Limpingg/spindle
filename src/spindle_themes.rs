@@ -204,17 +204,42 @@ pub fn from_picture(bytes: &[u8]) -> Option<String> {
     let accent_hue = if punch > 0.0 { hue / punch } else { base_hue };
     // A grey picture gets grey panes and a white accent.
     let grey = saturation < 0.06;
+    Some(palette_text(base_hue, saturation, grey, (punch > 0.0).then_some(accent_hue)))
+}
+
+/// A palette made from a cover's colours as `images::art_palette` reads
+/// them (the cover's main colour first), for the theme that follows the
+/// song playing: the panes take the main hue, the accent the cover's next
+/// hue, or the main one again on a cover of one colour. `None` for a cover
+/// with no colours read.
+pub fn from_colours(colours: &[[u8; 3]]) -> Option<crate::theme::Palette> {
+    let mut hues = colours
+        .iter()
+        .filter(|colour| crate::images::has_hue(**colour))
+        .map(|colour| Hsv::from_rgb(*colour));
+    let text = match hues.next() {
+        Some(base) => {
+            let accent = hues.next().unwrap_or(base);
+            palette_text(base.h, base.s, false, Some(accent.h))
+        }
+        // A black and white cover: grey panes, a white accent.
+        None if !colours.is_empty() => palette_text(0.0, 0.0, true, None),
+        None => return None,
+    };
+    fastframe_theme::parse_palette(&text).ok()
+}
+
+/// The palette file for dark panes of `base_hue` (muted from `saturation`,
+/// grey when `grey`) with an accent of `accent_hue`, white without one.
+fn palette_text(base_hue: f32, saturation: f32, grey: bool, accent_hue: Option<f32>) -> String {
     let pane = |value: f32| {
         let s = if grey { 0.0 } else { saturation.clamp(0.18, 0.42) };
         Hsv { h: base_hue, s, v: value }
     };
     let ink = |s: f32, value: f32| Hsv { h: base_hue, s: if grey { 0.0 } else { s }, v: value };
-    let accent = |s: f32, value: f32| {
-        if grey || punch <= 0.0 {
-            Hsv { h: 0.0, s: 0.0, v: value }
-        } else {
-            Hsv { h: accent_hue, s, v: value }
-        }
+    let accent = |s: f32, value: f32| match accent_hue {
+        Some(hue) if !grey => Hsv { h: hue, s, v: value },
+        _ => Hsv { h: 0.0, s: 0.0, v: value },
     };
     // A deep blue or violet at full strength is too dark to read on dark
     // panes or to carry a dark glyph: it pales until it is bright enough.
@@ -247,10 +272,10 @@ pub fn from_picture(bytes: &[u8]) -> Option<String> {
         .map(|(name, value)| format!("    \"{name}\": \"{value}\""))
         .collect();
     let tint = format!("{}88", hex(pane(0.34)));
-    Some(format!(
+    format!(
         "{{\n  \"base\": \"dark\",\n  \"colors\": {{\n{},\n    \"tint\": \"{tint}\"\n  }}\n}}\n",
         fields.join(",\n")
-    ))
+    )
 }
 
 /// Writes the themes not yet recorded into `directory`, unless a file
@@ -380,6 +405,32 @@ mod tests {
             assert!(contrast(palette.on_accent, palette.accent) >= 4.5, "{text}");
         }
         assert!(from_picture(b"not a picture").is_none());
+    }
+
+    #[test]
+    fn a_covers_colours_make_a_theme_that_reads() {
+        let hue = |colour: egui::Color32| Hsv::from_rgb([colour.r(), colour.g(), colour.b()]).h;
+        // A blue cover with an orange second colour.
+        let palette = from_colours(&[[0x20, 0x50, 0xc0], [0xf0, 0x80, 0x10]]).unwrap();
+        assert!(palette.dark);
+        assert!((0.55..0.70).contains(&hue(palette.window)), "blue panes");
+        assert!((0.02..0.14).contains(&hue(palette.accent)), "an orange accent");
+        assert!(from_colours(&[]).is_none());
+        for colours in [
+            vec![[0x20, 0x50, 0xc0], [0xf0, 0x80, 0x10]],
+            vec![[0x10, 0x10, 0xf0]],
+            vec![[0xff, 0xff, 0x00], [0xff, 0x00, 0xff], [0x00, 0xff, 0xff]],
+            vec![[0x80, 0x80, 0x80]],
+            vec![[0x10, 0x10, 0x10], [0xe0, 0x20, 0x20]],
+        ] {
+            let palette = from_colours(&colours).unwrap();
+            for ground in [palette.window, palette.panel, palette.surface] {
+                assert!(contrast(palette.text, ground) >= 7.0, "{colours:?}");
+                assert!(contrast(palette.secondary, ground) >= 4.5, "{colours:?}");
+                assert!(contrast(palette.dim, ground) >= 4.5, "{colours:?}");
+            }
+            assert!(contrast(palette.on_accent, palette.accent) >= 4.5, "{colours:?}");
+        }
     }
 
     #[test]

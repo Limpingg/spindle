@@ -556,6 +556,10 @@ pub struct App {
     /// Whether colour changes are revealed. Tests that check which palette
     /// applies, on a context that never draws, turn it off.
     pub(crate) reveal_theme_changes: bool,
+    /// Spindle: the theme made from the playing song's cover, with the
+    /// cover's address, while the colours follow the song
+    /// (`settings.theme_follows_song`).
+    song_theme: Option<(String, Palette)>,
     pub custom_themes: theme::Catalog,
 
     pub auth: AuthStatus,
@@ -1468,6 +1472,7 @@ impl App {
             applied_dark: None,
             theme_transition: fastframe_theme::Transition::default(),
             reveal_theme_changes: true,
+            song_theme: None,
             auth: AuthStatus::Starting,
             user: None,
             local_device_id: None,
@@ -6286,6 +6291,10 @@ impl App {
     }
 
     fn theme_preference(&self) -> egui::ThemePreference {
+        // Spindle: a song's colours are always a dark theme.
+        if self.song_theme.is_some() {
+            return egui::ThemePreference::Dark;
+        }
         // One palette fixes light or dark; Follow system's light and dark
         // palettes keep following the system.
         if let Some(palette) = self.settings.fixed_palette() {
@@ -6302,8 +6311,44 @@ impl App {
         }
     }
 
+    /// Spindle: keeps `song_theme` on the cover of the song playing. The
+    /// last song's colours stay until the next cover's are read, so the
+    /// window never falls back to the chosen theme between two songs.
+    fn sync_song_theme(&mut self, ctx: &egui::Context) {
+        let was = self.song_theme.is_some();
+        let url = self
+            .settings
+            .theme_follows_song
+            .then(|| self.now_playing())
+            .flatten()
+            .and_then(|now| now.art_small.or(now.art_url));
+        match url {
+            None => self.song_theme = None,
+            // A cover with no colour to give: the chosen theme shows.
+            Some(url) if self.accent_missing.contains(&url) => self.song_theme = None,
+            Some(url) if self.song_theme.as_ref().is_some_and(|(held, _)| *held == url) => {}
+            Some(url) => {
+                let made = self
+                    .art_palettes
+                    .get(&url)
+                    .and_then(|colours| crate::spindle_themes::from_colours(colours));
+                match made {
+                    Some(palette) => self.song_theme = Some((url, palette)),
+                    // Asks for the cover's colours when they are not read yet.
+                    None => {
+                        self.tint_for(Some(&url));
+                    }
+                }
+            }
+        }
+        if was != self.song_theme.is_some() {
+            ctx.set_theme(self.theme_preference());
+        }
+    }
+
     fn apply_theme(&mut self, ctx: &egui::Context) {
         theme::set_bolder(ctx, self.settings.bolder_text);
+        self.sync_song_theme(ctx);
         // winit reports no system theme on Linux, so "Follow system" falls
         // back to what the desktop portal says.
         #[cfg(target_os = "linux")]
@@ -6329,8 +6374,15 @@ impl App {
                 Palette::light()
             }
         });
+        // Spindle: the song's colours over the chosen theme, accent and all.
+        let song = self.song_theme.as_ref().map(|(_, palette)| *palette);
+        if let Some(song) = song {
+            palette = song;
+        }
         // Spindle: the listener's own accent over any theme's.
-        if let Some([red, green, blue]) = self.settings.accent {
+        if let Some([red, green, blue]) = self.settings.accent
+            && song.is_none()
+        {
             let accent = egui::Color32::from_rgb(red, green, blue);
             palette.accent = accent;
             // Hover: toward white on dark themes, toward black on light.
@@ -28165,6 +28217,71 @@ mod tests {
             assert!(Instant::now() < deadline, "theme worker did not finish");
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// Spindle: with "Colours follow the song" on, the theme is the playing
+    /// cover's, changes with the song, waits on the old colours while the
+    /// next cover is read, and gives way to the chosen theme when off.
+    #[test]
+    fn the_theme_follows_the_song_playing() {
+        let mut app = test_app("song-theme");
+        app.backend.shutdown();
+        app.reveal_theme_changes = false;
+        let ctx = egui::Context::default();
+        app.settings = Settings::default();
+        app.settings.theme = ThemeChoice::Light;
+        app.settings.accent = Some([1, 2, 3]);
+        app.settings.theme_follows_song = true;
+        let playing = |art: &str| NowPlaying {
+            local: true,
+            device_name: None,
+            device_kind: None,
+            uri: "spotify:track:playing".into(),
+            id: None,
+            title: String::new(),
+            artists: Vec::new(),
+            subtitle: String::new(),
+            album_name: String::new(),
+            album_id: None,
+            show_id: None,
+            art_url: Some(art.into()),
+            art_small: None,
+            duration_ms: 200_000,
+            position_ms: 0,
+            playing: true,
+            loading: false,
+            shuffle: false,
+            repeat: RepeatMode::Off,
+            volume_percent: 50,
+            can_control: true,
+            can_set_volume: true,
+            is_episode: false,
+            resuming: false,
+        };
+        let blue = vec![[0x20, 0x50, 0xc0], [0xf0, 0x80, 0x10]];
+        let red = vec![[0xc0, 0x20, 0x30]];
+        app.art_palettes.insert("blue".into(), blue.clone());
+        app.art_palettes.insert("red".into(), red.clone());
+        app.frame_now = Some(playing("blue"));
+        app.apply_theme(&ctx);
+        let expected = crate::spindle_themes::from_colours(&blue).unwrap();
+        assert_eq!(app.palette, expected, "the cover's colours, its accent too");
+        assert_eq!(app.theme_preference(), egui::ThemePreference::Dark);
+
+        // A cover not read yet keeps the last song's colours.
+        app.frame_now = Some(playing("unread"));
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette, expected);
+
+        app.frame_now = Some(playing("red"));
+        app.apply_theme(&ctx);
+        assert_eq!(app.palette, crate::spindle_themes::from_colours(&red).unwrap());
+
+        app.settings.theme_follows_song = false;
+        app.apply_theme(&ctx);
+        assert_eq!(app.theme_preference(), egui::ThemePreference::Light);
+        assert_eq!(app.palette.window, Palette::light().window);
+        assert_eq!(app.palette.accent, egui::Color32::from_rgb(1, 2, 3));
     }
 
     #[test]

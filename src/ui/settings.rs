@@ -1657,6 +1657,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 },
             );
+            // Spindle: the whole theme from the playing song's cover.
+            let follow_row = RowText::new(
+                gettext(locale, "Colours follow the song"),
+                gettext(
+                    locale,
+                    "The whole app takes its colours from the cover of the song playing and changes with each song. Your theme returns when nothing plays or when this is off.",
+                ),
+            );
+            filtered_row(ui, &palette, &needle, &appearance, &follow_row, |ui| {
+                let label = gettext(locale, "Colours follow the song");
+                if widgets::switch(ui, &palette, &label, &mut app.settings.theme_follows_song)
+                    .changed()
+                {
+                    changed = true;
+                }
+            });
             // Spindle: a cover behind the page.
             let backdrop_row = RowText::new(
                 gettext(locale, "Background picture"),

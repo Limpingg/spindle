@@ -323,6 +323,10 @@ pub struct Settings {
     /// Spindle: the picture file `Backdrop::Mine` shows. It stays where it
     /// is on the listener's computer; the app never ships a picture.
     pub backdrop_file: Option<std::path::PathBuf>,
+    /// Spindle: the whole theme takes its colours from the cover of the
+    /// song playing and changes with each song
+    /// (`spindle_themes::from_colours`).
+    pub theme_follows_song: bool,
     /// Spindle: Figtree with heavier weights in place of Inter
     /// (`theme::set_bolder`).
     pub bolder_text: bool,
@@ -591,6 +595,7 @@ impl Default for Settings {
             backdrop_url: None,
             backdrop_file: None,
             // Off in tests, whose layouts were measured in Inter.
+            theme_follows_song: false,
             bolder_text: !cfg!(test),
             discord_presence: true,
             discord_app_id: String::new(),
