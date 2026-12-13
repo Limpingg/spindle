@@ -6410,6 +6410,9 @@ impl App {
                 }
             }
             self.palette = palette;
+            // Spindle: the player bar and the gap between the panes go
+            // with a song's colours.
+            theme::set_song_gutter(song.map(|song| song.window));
             theme::apply(ctx, &self.palette);
             crate::motion::apply(ctx, self.motion.reduced());
             self.applied_dark = Some(dark);
@@ -28266,6 +28269,9 @@ mod tests {
         app.apply_theme(&ctx);
         let expected = crate::spindle_themes::from_colours(&blue).unwrap();
         assert_eq!(app.palette, expected, "the cover's colours, its accent too");
+        let gutter = app.palette.gutter();
+        assert_ne!(gutter, egui::Color32::BLACK, "the player bar takes the colours");
+        assert!(gutter.b() > gutter.r() && gutter.b() < app.palette.window.b());
         assert_eq!(app.theme_preference(), egui::ThemePreference::Dark);
 
         // A cover not read yet keeps the last song's colours.
@@ -28282,6 +28288,7 @@ mod tests {
         assert_eq!(app.theme_preference(), egui::ThemePreference::Light);
         assert_eq!(app.palette.window, Palette::light().window);
         assert_eq!(app.palette.accent, egui::Color32::from_rgb(1, 2, 3));
+        assert_eq!(app.palette.gutter(), Palette::light().gutter());
     }
 
     #[test]

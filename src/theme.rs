@@ -93,6 +93,10 @@ impl Palette {
     /// Spindle: the dark gap between the window's rounded panes (sidebar,
     /// page, side panels), which the player bar also sits on.
     pub fn gutter(&self) -> Color32 {
+        // Spindle: a song's colours reach the gap and the player bar too.
+        if let Some(gutter) = SONG_GUTTER.with(std::cell::Cell::get) {
+            return gutter;
+        }
         if self.dark {
             Color32::from_rgb(0x00, 0x00, 0x00)
         } else {
@@ -363,6 +367,25 @@ pub fn fade_edge(painter: &egui::Painter, rect: egui::Rect, color: Color32, size
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(1, 2, 3);
     painter.add(mesh);
+}
+
+thread_local! {
+    /// Spindle: the gutter while the theme follows the song playing
+    /// (`set_song_gutter`); `None` leaves each palette its own.
+    static SONG_GUTTER: std::cell::Cell<Option<Color32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Spindle: while the colours follow the song, the gap between the panes
+/// and the player bar take a deeper shade of `window`, the song's pane
+/// colour, in place of black; `None` gives the palette's own gutter back.
+/// Kept beside the palette, not in it, so palette files keep their fields.
+pub fn set_song_gutter(window: Option<Color32>) {
+    let deeper = |channel: u8| (f32::from(channel) * 0.55).round() as u8;
+    SONG_GUTTER.with(|gutter| {
+        gutter.set(window.map(|window| {
+            Color32::from_rgb(deeper(window.r()), deeper(window.g()), deeper(window.b()))
+        }));
+    });
 }
 
 pub fn pane_frame(palette: &Palette, left: bool, right: bool) -> egui::Frame {
