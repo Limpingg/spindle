@@ -673,6 +673,13 @@ chosen theme. It is always a dark theme and leads the listener's own
 accent colour. `--demo-show song-theme`. Tested by unit tests only; never
 seen on a screen here, and Nick has to turn the switch on.
 
+1.0.13: Nick's screenshot showed the player bar and the gap between the
+panes still black under a brown song theme (`Palette::gutter` is black
+for every dark theme). While a song's colours show, `theme::set_song_gutter`
+(a thread local beside the palette, so palette files keep their fields)
+makes the gutter a deeper shade of the song's pane colour; the player
+bar, the strips under it and the pane corners all read it.
+
 ## Edit details from the page (1.0.10, 2026-12-11)
 
 Nick did not know Spindle could change a playlist's cover and description:
