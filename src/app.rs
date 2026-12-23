@@ -12466,6 +12466,18 @@ impl App {
                     self.toast(message);
                     return;
                 }
+                // Spindle: Soloist plays every song here, so its starts are
+                // the ones worth timing. `soloist` hears the sound begin.
+                if self.targets_own_soloist() {
+                    crate::timeline::play_requested(
+                        request
+                            .offset_uri
+                            .clone()
+                            .or_else(|| request.context_uri.clone())
+                            .or_else(|| request.uris.first().cloned())
+                            .unwrap_or_default(),
+                    );
+                }
                 if shuffle {
                     self.backend.api(ApiRequest::ShufflePlay {
                         device_id,

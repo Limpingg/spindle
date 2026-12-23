@@ -10,6 +10,10 @@ use crate::paths::AppDirs;
 // Spindle: a minute, not 5 s. Each refresh walks the whole audio cache and
 // redraws Settings; clearing a cache already asks for a new measure.
 const REFRESH_AFTER: Duration = Duration::from_secs(60);
+/// Spindle: the second look after a clear. The cleared file is written in the
+/// background, so the first look can still measure the old one, and that size
+/// then stayed for the whole minute.
+const RECHECK_AFTER: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Size {
@@ -33,6 +37,8 @@ pub(crate) struct Usage {
     pending: Option<Receiver<[Size; 3]>>,
     checked: Option<Instant>,
     invalidated: bool,
+    /// Something was just cleared: the next answer is looked at again soon.
+    recheck: bool,
 }
 
 impl Usage {
@@ -40,6 +46,7 @@ impl Usage {
         self.sizes = [Size::Checking; 3];
         self.checked = None;
         self.invalidated = true;
+        self.recheck = true;
     }
 
     /// Called only when Settings draws its Storage section. Disk traversal
@@ -64,11 +71,20 @@ impl Usage {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        let wait = if self.recheck {
+            RECHECK_AFTER
+        } else {
+            REFRESH_AFTER
+        };
         let remaining = self
             .checked
-            .map(|checked| REFRESH_AFTER.saturating_sub(checked.elapsed()))
+            .map(|checked| wait.saturating_sub(checked.elapsed()))
             .unwrap_or_default();
         if self.pending.is_none() && remaining.is_zero() {
+            // This look is the second one when an answer is already shown.
+            if self.checked.is_some() {
+                self.recheck = false;
+            }
             let dirs = dirs.clone();
             let ctx = ctx.clone();
             let (send, receive) = mpsc::channel();

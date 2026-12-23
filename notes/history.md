@@ -750,6 +750,47 @@ a thread (not networking), Jam over the dealer push.
 `demo::tests::storage_shows_measured_sizes_and_refreshes_after_clearing`
 fails under load (a Windows build alongside) and passes alone.
 
+## Fewer requests at start, playback login renewal (1.0.18, 2026-12-23)
+
+Nick: "keep going until we 20x performance", then "mainly on pc". His
+Mac's 1.0.17 log was read (first frame 389 ms, signed in 514 ms, home
+loaded 3795 ms); the PC could not be reached. What it showed and what was
+built:
+- "engine connect failed: Bad credentials": Spotify refused the saved
+  playback login, the app did not try again, and the session stayed off
+  for that run, so every session read took the Web API. A refused grant
+  is now renewed once with the refresh token `session_search` keeps from
+  the browser approval (`Worker::renew_playback_grant`,
+  `Command::PlaybackRenewed`): same client id, so its access token connects
+  as a fresh approval does and the new login is saved. Log lines: "renewing
+  it from the approval", then "playback login renewed". Why Spotify refused
+  the login is not known. One guess, not checked: the device id is a hash
+  of the device name, so a PC and a Mac both named "Spindle" share one.
+- Home and the playlist list were asked for before the session was up (PC:
+  signed in at 196 ms, session at 708 ms). The Web API got New releases'
+  stand-in (the followed artists, then one request for each of up to 50)
+  and Made for you's (four searches), then the app asked again through the
+  session and dropped those answers. `Worker::wait_for_session` holds these
+  three reads for the sign-in's first connection, 2.5 s at most
+  (`SESSION_WAIT`), and lets them go when it fails. A ready session drops
+  them, because `App::handle_playback` asks again.
+- That stand-in held one background slot for all its reads and so filled
+  the six transport slots: a playlist opened meanwhile queued behind up to
+  50 requests. Each read now takes its own (`ApiClient::in_background`,
+  four at once).
+- The sidebar looked up covers and subtitles for every playlist each frame;
+  `bare_playlist_entry` and `dressed` do it for the rows on screen.
+- `play: sound after` is now logged for Soloist plays (it never was).
+- Settings > Storage showed the old play history size for a minute after
+  clearing it (the look came before the background write); it looks again
+  after 2 s. The storage test failed on every run because of this.
+Measured with src/frame_costs.rs (300 playlists, 3000 songs, two runs each,
+Linux server): drawing a still window 10 to 14 percent cheaper (home 855 to
+770 us, playlist 662 to 572). The logic pass, all that runs behind a game,
+is 8 us every 2 s, unchanged: nothing is left to win there.
+Not seen on a screen or against Spotify: the renewal and the held reads
+have unit tests only. Read the next log for "renewed" and "home loaded".
+
 ## Edit details from the page (1.0.10, 2026-12-11)
 
 Nick did not know Spindle could change a playlist's cover and description:

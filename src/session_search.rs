@@ -79,7 +79,7 @@ pub fn forget_grant(state: &std::path::Path) {
 
 /// An access token from the saved grant, refreshed when it is near expiry;
 /// `None` without a grant or when Spotify will not refresh it.
-async fn grant_token(state: &std::path::Path, http: &reqwest::Client) -> Option<String> {
+pub async fn grant_token(state: &std::path::Path, http: &reqwest::Client) -> Option<String> {
     if let Some(token) = cached_access() {
         return Some(token);
     }

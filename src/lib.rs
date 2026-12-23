@@ -24,6 +24,8 @@ pub mod cast;
 pub mod credentials;
 #[cfg(any(test, feature = "demo"))]
 pub mod demo;
+#[cfg(test)]
+mod frame_costs;
 pub mod device_history;
 pub mod emoji;
 pub mod eq;

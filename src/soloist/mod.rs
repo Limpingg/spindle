@@ -875,6 +875,8 @@ async fn process(player: Player<'_>, mut stopped: watch::Receiver<bool>) -> Resu
                         if matches!(kind, "playback_state" | "playback_changed") {
                             if message["status"] == "idle" { player_idle = true; }
                             else if matches!(message["status"].as_str(), Some("playing" | "buffering" | "paused")) { player_idle = false; }
+                            // Spindle: ends the clock a click on a song started.
+                            if message["status"] == "playing" { crate::timeline::playing(); }
                             if message["status"] == "playing" && !played {
                                 played = true;
                                 if unproven { prove(root, build).await?; unproven = false; }

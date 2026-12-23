@@ -246,6 +246,7 @@ notes/history.md`) and read the matching section before changing that area:
 - Fifty reviewers on networking and speed (1.0.15, 2026-12-13)
 - Themes cost nothing behind a game (1.0.16, 2026-12-13)
 - Networking: tokens, quota and the command loop (1.0.17, 2026-12-13)
+- Fewer requests at start, playback login renewal (1.0.18, 2026-12-23)
 - Edit details from the page (1.0.10, 2026-12-11)
 - Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 - Spotifast 0.15 to 0.17.2 (Spindle 0.17.201, 2026-11-25)

@@ -180,7 +180,7 @@ fn album(index: usize) -> Album {
     }
 }
 
-fn track(index: usize) -> Track {
+pub(crate) fn track(index: usize) -> Track {
     let album_index = index % ALBUMS.len();
     let mut album = album(album_index);
     album.tracks = None;
@@ -199,7 +199,7 @@ fn track(index: usize) -> Track {
     }
 }
 
-fn playlist(index: usize) -> Playlist {
+pub(crate) fn playlist(index: usize) -> Playlist {
     let name = PLAYLISTS[index % PLAYLISTS.len()];
     let spotify_owned = matches!(name, "Discover Weekly" | "Release Radar");
     Playlist {
@@ -2122,12 +2122,20 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::AppOptions;
     use crate::paths::AppDirs;
     use crate::settings::Settings;
     use std::sync::Arc;
+
+    /// The demo's app and one of its songs, for `crate::frame_costs`.
+    pub(crate) fn frame_cost_app() -> (egui::Context, App) {
+        let (ctx, app) = accessible_app("frame-costs");
+        // A screen reader's tree is not part of an ordinary frame.
+        ctx.disable_accesskit();
+        (ctx, app)
+    }
 
     fn accessible_app(name: &str) -> (egui::Context, App) {
         let root =

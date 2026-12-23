@@ -503,6 +503,16 @@ impl ApiClient {
         self.background_limiter.acquire().await.ok()
     }
 
+    /// Spindle: runs one read of many in a background slot of its own. The
+    /// New releases stand-in asks about up to 50 followed artists at once;
+    /// under a single slot for the lot they filled every transport slot and
+    /// the queue behind it, so at start a playlist the listener opened
+    /// waited for all of them.
+    pub(crate) async fn in_background<T>(&self, read: impl Future<Output = T>) -> T {
+        let _slot = self.background_permit().await;
+        read.await
+    }
+
     /// The Home section's `sp_t` field, from an already verified Web API
     /// grant. This is never sent to the Web API under the playback identity.
     pub(crate) async fn home_context_token(&self) -> Result<String> {
@@ -1822,6 +1832,41 @@ mod tests {
             shared.background_limiter.try_acquire().is_ok(),
             "cancelled work releases its slot"
         );
+    }
+
+    /// Spindle: fifty reads for one shelf leave room for what the listener
+    /// asks for, and all of them still finish.
+    #[tokio::test]
+    async fn many_reads_for_one_shelf_leave_room_for_the_listener() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let client = Arc::new(ApiClient::new(
+            crate::http::plain_client(),
+            Arc::new(NetActivity::default()),
+            20,
+            50,
+            ApiSource::Personal,
+        ));
+        let (running, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let mut reads = tokio::task::JoinSet::new();
+        for _ in 0..50 {
+            let (client, running, most) = (client.clone(), running.clone(), most.clone());
+            reads.spawn(async move {
+                client
+                    .in_background(async {
+                        most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                        tokio::task::yield_now().await;
+                        running.fetch_sub(1, Ordering::SeqCst);
+                    })
+                    .await;
+            });
+        }
+        let mut finished = 0;
+        while reads.join_next().await.is_some() {
+            finished += 1;
+        }
+        assert_eq!(finished, 50);
+        assert_eq!(most.load(Ordering::SeqCst), MAX_BACKGROUND_IN_FLIGHT);
+        const { assert!(MAX_BACKGROUND_IN_FLIGHT < MAX_IN_FLIGHT) };
     }
 
     /// Spindle: a refresh whose asker is dropped (a search aborted at the

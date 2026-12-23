@@ -85,6 +85,9 @@ const NEW_RELEASES_PER_ARTIST: u32 = 10;
 /// grant (#818). The last delay repeats, so a session lost overnight comes
 /// back on its own at the cost of one connection attempt every ten minutes.
 const ENGINE_RETRY_DELAYS: [u64; 6] = [5, 15, 60, 120, 300, 600];
+/// Spindle: how long the first Home and playlist reads wait for a session
+/// that is still connecting. It takes 0.2 to 1 s when it works.
+const SESSION_WAIT: Duration = Duration::from_millis(2_500);
 
 async fn connect_engine_with_deadline<F: std::future::Future>(
     connect: F,
@@ -915,6 +918,19 @@ pub enum Command {
         attempt: u64,
     },
     /// Internal: the backoff after a failed engine connection has passed.
+    /// Spindle: the answer to a refused playback grant's renewal: an access
+    /// token from the kept browser approval, or none.
+    PlaybackRenewed {
+        access_token: Option<String>,
+        session_generation: u64,
+        error: Option<String>,
+        lease: CredentialLease,
+        attempt: u64,
+    },
+    /// Spindle: reads held for the connecting session have waited enough.
+    SessionWaitOver {
+        generation: u64,
+    },
     RetryEngine {
         generation: u64,
     },
@@ -2124,6 +2140,15 @@ struct Worker {
     /// The user asked to set up playback and the saved grant is being tried
     /// first. Only Spotify rejecting it opens the browser.
     authorize_if_rejected: bool,
+    /// Spindle: a refused grant was renewed once from the kept approval and
+    /// has not connected since, so a second refusal is final.
+    grant_renewal_tried: bool,
+    /// Spindle: reads the session answers best, asked for while it was
+    /// still connecting. See `wait_for_session`.
+    session_waiting: Vec<ApiRequest>,
+    /// The first connection of this sign-in has come up, failed or taken
+    /// too long: reads no longer wait for it.
+    session_settled: bool,
 }
 
 /// A failed Connect probe setup must still reconcile departed provisional rows.
@@ -2228,6 +2253,9 @@ impl Worker {
             engine_retry_generation: 0,
             engine_retry_quiet: false,
             authorize_if_rejected: false,
+            grant_renewal_tried: false,
+            session_waiting: Vec::new(),
+            session_settled: false,
         }
     }
 
@@ -2723,7 +2751,9 @@ impl Worker {
                     if let ApiRequest::PlaybackState { seq } = &request {
                         self.connect.poll_sent(*seq, self.cluster_playing());
                     }
-                    self.dispatch(request);
+                    if let Some(request) = self.wait_for_session(request) {
+                        self.dispatch(request);
+                    }
                 }
                 Command::ApiFinished {
                     generation,
@@ -2888,6 +2918,7 @@ impl Worker {
                 } => {
                     if lease.current() && self.signed_in {
                         self.on_engine_connected(session_generation, *engine, error, attempt);
+                        self.settle_session_wait();
                     } else if let Some(engine) = *engine {
                         engine.shutdown();
                     }
@@ -2959,6 +2990,23 @@ impl Worker {
                 Command::PlaybackStalled => self.on_playback_stalled(),
                 Command::StalledSessionCheck { attempt } => self.check_stalled_session(attempt),
                 Command::RetryEngine { generation } => self.retry_engine(generation),
+                Command::PlaybackRenewed {
+                    access_token,
+                    session_generation,
+                    error,
+                    lease,
+                    attempt,
+                } => {
+                    if lease.current() && self.signed_in {
+                        self.on_playback_renewed(access_token, session_generation, error, attempt);
+                        self.settle_session_wait();
+                    }
+                }
+                Command::SessionWaitOver { generation } => {
+                    if generation == *self.session.borrow() {
+                        self.release_session_reads();
+                    }
+                }
                 Command::DiscoverReceivers => self.discover_receivers(),
                 Command::ActivateReceiver(receiver) => self.activate_receiver(*receiver),
                 Command::CheckForUpdates { manual, source } => {
@@ -3364,6 +3412,7 @@ impl Worker {
         }
         if slot == CredentialSlot::Playback {
             self.start_prerelease();
+            self.settle_session_wait();
         }
         if slot != CredentialSlot::Playback && self.web_tokens[slot.index()].is_none() {
             self.api.clear(if slot == CredentialSlot::Shared {
@@ -3863,6 +3912,9 @@ impl Worker {
         self.waiting_for_network = false;
         self.cancel_engine_retry();
         self.authorize_if_rejected = false;
+        self.grant_renewal_tried = false;
+        self.session_waiting.clear();
+        self.session_settled = false;
         self.album_type_lookup.reset_session();
         self.audiobook_lookup.clear();
         self.playlist_header_lookup.clear_engine_work();
@@ -3901,6 +3953,124 @@ impl Worker {
             return;
         };
         self.connect_engine(credentials);
+    }
+
+    /// Spindle: asks for a new access token with the refresh token kept
+    /// from the browser approval of playback (`session_search`). Spotify
+    /// can refuse the saved playback login while that approval still
+    /// stands; the app then started without its session every time, and
+    /// Home, the playlists and search took the slow way round, until the
+    /// listener set playback up again by hand. True when a renewal is on
+    /// its way: `PlaybackRenewed` brings the answer.
+    fn renew_playback_grant(&mut self, session_generation: u64, error: Option<String>) -> bool {
+        if self.grant_renewal_tried || !crate::session_search::has_grant(&self.dirs.state) {
+            return false;
+        }
+        let Ok(http) = self.http.client() else {
+            return false;
+        };
+        self.grant_renewal_tried = true;
+        // Nothing else connects with the refused grant meanwhile.
+        self.engine_busy = true;
+        log::info!("Spotify refused the saved playback login; renewing it from the approval");
+        let state = self.dirs.state.clone();
+        let lease = self.credentials.lease(CredentialSlot::Playback);
+        let commands = self.commands.clone();
+        let attempt = self.engine_attempt;
+        tokio::spawn(async move {
+            let access_token = crate::session_search::grant_token(&state, &http).await;
+            let _ = commands.send(Command::PlaybackRenewed {
+                access_token,
+                session_generation,
+                error,
+                lease,
+                attempt,
+            });
+        });
+        true
+    }
+
+    fn on_playback_renewed(
+        &mut self,
+        access_token: Option<String>,
+        session_generation: u64,
+        error: Option<String>,
+        attempt: u64,
+    ) {
+        if attempt != self.engine_attempt {
+            return;
+        }
+        match access_token {
+            Some(token) => {
+                self.engine_busy = false;
+                self.on_playback_authorized(token);
+            }
+            // No renewal: the refusal stands, as if it had just arrived.
+            None => self.on_engine_connected(session_generation, None, error, attempt),
+        }
+    }
+
+    /// Spindle: at each start Home and the playlist list were asked for
+    /// before the session had connected, a few hundred milliseconds too
+    /// early: the Web API was sent every request of the slow way round,
+    /// and the app asked again through the session once it was ready and
+    /// threw the first answers away. These reads now wait for the sign-in's
+    /// first connection, for `SESSION_WAIT` at most. The saved shelves and
+    /// list show meanwhile. Gives back a request that need not wait.
+    fn wait_for_session(&mut self, request: ApiRequest) -> Option<ApiRequest> {
+        let better_over_session = matches!(
+            request,
+            ApiRequest::MadeForYou { .. }
+                | ApiRequest::NewReleases { .. }
+                | ApiRequest::MyPlaylists { offset: 0, .. }
+        );
+        let connecting =
+            self.engine_busy || self.restore_pending[CredentialSlot::Playback.index()];
+        if !better_over_session
+            || self.session_settled
+            || self.engine.is_some()
+            || !connecting
+            || !self.network_reachable
+        {
+            return Some(request);
+        }
+        if self.session_waiting.is_empty() {
+            let generation = *self.session.borrow();
+            let commands = self.commands.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(SESSION_WAIT).await;
+                let _ = commands.send(Command::SessionWaitOver { generation });
+            });
+        }
+        // A newer read of the same kind replaces the one it superseded.
+        let kind = std::mem::discriminant(&request);
+        self.session_waiting
+            .retain(|waiting| std::mem::discriminant(waiting) != kind);
+        self.session_waiting.push(request);
+        None
+    }
+
+    /// Ends the wait once the first connection has an outcome. A session
+    /// that came up answers through the app, which asks for all three again
+    /// when playback turns ready (`App::handle_playback`).
+    fn settle_session_wait(&mut self) {
+        if self.engine.is_some() {
+            self.session_settled = true;
+            self.session_waiting.clear();
+        } else if !self.engine_busy
+            && !self.restore_pending[CredentialSlot::Playback.index()]
+            && self.signed_in
+        {
+            self.release_session_reads();
+        }
+    }
+
+    /// Sends the held reads without the session.
+    fn release_session_reads(&mut self) {
+        self.session_settled = true;
+        for request in std::mem::take(&mut self.session_waiting) {
+            self.dispatch(request);
+        }
     }
 
     fn engine_notify(&self) -> crate::player::Notify {
@@ -4548,6 +4718,9 @@ impl Worker {
                 self.waiting_for_network = false;
                 self.pending_playback_grant = None;
                 self.cancel_engine_retry();
+                if std::mem::take(&mut self.grant_renewal_tried) {
+                    log::info!("playback login renewed");
+                }
                 if let Some(grant) = engine.credentials() {
                     if !playback_account_matches(&grant, self.api.account()) {
                         engine.shutdown();
@@ -4607,6 +4780,13 @@ impl Worker {
                         self.reconnects.push(now);
                         self.resume_engine();
                     }
+                } else if is_rejected_grant(error.as_deref())
+                    && self.renew_playback_grant(session_generation, error.clone())
+                {
+                    // Spindle: decided once the renewal answers.
+                    self.waiting_for_network = false;
+                    self.engine_retry_quiet = quiet;
+                    self.authorize_if_rejected = authorize_if_rejected;
                 } else if authorize_if_rejected && is_rejected_grant(error.as_deref()) {
                     // The user asked for playback and the saved grant no
                     // longer works: ask Spotify for a new one.
@@ -4625,6 +4805,9 @@ impl Worker {
                     let retrying = self.playback_grant.is_some()
                         && !is_terminal_credential_error(Some(&message));
                     if retrying {
+                        // Spindle: a renewal the network cut short is worth
+                        // another try with the next connection.
+                        self.grant_renewal_tried = false;
                         self.schedule_engine_retry();
                     }
                     // A song still playing out a dropped session carries on
@@ -6055,13 +6238,17 @@ async fn followed_artist_releases(api: &ApiGateway) -> ApiResult<Vec<Album>> {
     }
     artists.truncate(crate::new_releases::FALLBACK_ARTISTS);
     let catalog = api.client_for(Operation::Catalog).await?;
-    let _permit = catalog.background_permit().await;
     let mut reads = tokio::task::JoinSet::new();
     for artist in artists {
         let catalog = Arc::clone(&catalog);
         reads.spawn(async move {
             catalog
-                .artist_albums(&artist.id, "album,single", 0, NEW_RELEASES_PER_ARTIST)
+                .in_background(catalog.artist_albums(
+                    &artist.id,
+                    "album,single",
+                    0,
+                    NEW_RELEASES_PER_ARTIST,
+                ))
                 .await
         });
     }
@@ -6110,12 +6297,13 @@ async fn read_new_release_tracks(
         }
     }
     let catalog = api.client_for(Operation::Catalog).await?;
-    let _permit = catalog.background_permit().await;
     let mut reads = tokio::task::JoinSet::new();
     for (index, album) in albums.iter().cloned().enumerate() {
         let catalog = Arc::clone(&catalog);
         reads.spawn(async move {
-            let result = catalog.album_tracks(&album.id, 0, 50).await;
+            let result = catalog
+                .in_background(catalog.album_tracks(&album.id, 0, 50))
+                .await;
             (index, album, result)
         });
     }
@@ -9790,6 +9978,102 @@ mod authorization_tests {
         );
         assert!(worker.waiting_for_network);
         assert_eq!(worker.engine_retries, 0);
+    }
+
+    /// Spindle: a refused playback login is renewed from the kept browser
+    /// approval, once, before the listener hears of it.
+    #[test]
+    fn a_refused_login_is_renewed_from_the_kept_approval() {
+        let (runtime, mut worker, events) = worker("renew-refused-login");
+        let _entered = runtime.enter();
+        verify(&mut worker, ApiSource::Shared, "alice");
+        worker.playback_grant = Some(Credentials::with_password("alice", "dummy-grant"));
+        std::fs::create_dir_all(&worker.dirs.state).unwrap();
+        crate::session_search::remember_grant(&worker.dirs.state, "dummy-approval");
+        let session = worker.album_type_lookup.session_generation;
+        let refused = || Some("Spotify rejected the saved sign-in. Please sign in again.".into());
+
+        worker.connect_engine(Credentials::with_password("alice", "dummy-grant"));
+        worker.on_engine_connected(session, None, refused(), worker.engine_attempt);
+        assert!(failed(&events).is_empty(), "the refusal showed too early");
+        assert!(worker.engine_busy, "another connection could start meanwhile");
+
+        // An answer for an older attempt changes nothing.
+        let attempt = worker.engine_attempt;
+        worker.on_playback_renewed(Some("late".into()), session, refused(), attempt - 1);
+        assert_eq!(worker.engine_attempt, attempt);
+
+        // The new token connects as a fresh approval would.
+        worker.on_playback_renewed(Some("new-token".into()), session, refused(), attempt);
+        assert!(worker.engine_busy);
+        assert_eq!(worker.engine_attempt, attempt + 1);
+        assert!(worker.pending_playback_grant.is_some());
+
+        // Refused again: final, and nothing loops.
+        worker.on_engine_connected(session, None, refused(), worker.engine_attempt);
+        assert_eq!(failed(&events).len(), 1);
+        assert!(!worker.engine_busy);
+        assert_eq!(worker.engine_retries, 0);
+    }
+
+    #[test]
+    fn a_renewal_that_brings_nothing_leaves_the_refusal() {
+        let (runtime, mut worker, events) = worker("renewal-without-token");
+        let _entered = runtime.enter();
+        verify(&mut worker, ApiSource::Shared, "alice");
+        worker.playback_grant = Some(Credentials::with_password("alice", "dummy-grant"));
+        std::fs::create_dir_all(&worker.dirs.state).unwrap();
+        crate::session_search::remember_grant(&worker.dirs.state, "dummy-approval");
+        let session = worker.album_type_lookup.session_generation;
+        let refused = || Some("Spotify rejected the saved sign-in. Please sign in again.".into());
+        worker.connect_engine(Credentials::with_password("alice", "dummy-grant"));
+        worker.on_engine_connected(session, None, refused(), worker.engine_attempt);
+        worker.on_playback_renewed(None, session, refused(), worker.engine_attempt);
+        assert_eq!(failed(&events).len(), 1);
+        assert!(!worker.engine_busy);
+    }
+
+    /// Spindle: Home's reads wait for the first connection instead of
+    /// taking the slow way round, and go out once it fails or takes too
+    /// long.
+    #[test]
+    fn early_home_reads_wait_for_the_first_connection() {
+        let (runtime, mut worker, _events) = worker("early-reads-wait");
+        let _entered = runtime.enter();
+        verify(&mut worker, ApiSource::Shared, "alice");
+        worker.playback_grant = Some(Credentials::with_password("alice", "dummy-grant"));
+        let session = worker.album_type_lookup.session_generation;
+        let shelf = |generation| ApiRequest::MadeForYou {
+            generation,
+            force: false,
+        };
+        worker.restore_pending[CredentialSlot::Playback.index()] = false;
+        assert!(worker.wait_for_session(shelf(1)).is_some(), "nothing connects");
+
+        worker.connect_engine(Credentials::with_password("alice", "dummy-grant"));
+        assert!(worker.wait_for_session(shelf(1)).is_none());
+        assert!(worker.wait_for_session(shelf(2)).is_none());
+        assert_eq!(worker.session_waiting.len(), 1, "the older read is superseded");
+        assert!(
+            worker.wait_for_session(ApiRequest::Devices).is_some(),
+            "only reads the session answers better wait"
+        );
+        worker.settle_session_wait();
+        assert_eq!(worker.session_waiting.len(), 1, "still connecting");
+
+        worker.on_engine_connected(
+            session,
+            None,
+            Some("Couldn't reach Spotify: connection reset".into()),
+            worker.engine_attempt,
+        );
+        worker.settle_session_wait();
+        assert!(worker.session_waiting.is_empty());
+        worker.engine_busy = true;
+        assert!(
+            worker.wait_for_session(shelf(3)).is_some(),
+            "a later reconnect holds nothing up"
+        );
     }
 
     /// "Set up playback here" reconnects with a saved grant instead of

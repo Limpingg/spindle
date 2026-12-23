@@ -12,7 +12,11 @@ use crate::theme::{self, Icon, Palette};
 const DEFAULT_ROW_HEIGHT: f32 = 60.0;
 const COMPACT_ROW_HEIGHT: f32 = 32.0;
 
+#[derive(Clone)]
 struct Entry {
+    /// Spindle: the covers and second line are still to be looked up. Only
+    /// the rows on screen need them; see `dressed`.
+    bare: bool,
     image: Option<String>,
     grid_image: Option<String>,
     name: String,
@@ -311,6 +315,7 @@ fn liked_entry(app: &App) -> Entry {
         .total
         .map_or_else(String::new, |total| app.locale.song_count(total));
     Entry {
+        bare: false,
         image: None,
         grid_image: None,
         name: gettext(app.locale, "Liked Songs").into_owned(),
@@ -740,14 +745,12 @@ fn playlist_rows(app: &App, sort: LibrarySort, needle: &str, entries: &mut Vec<E
             if !needle.is_empty() && !playlist.name.to_lowercase().contains(needle) {
                 continue;
             }
-            entries.push(playlist_entry(
-                app.locale,
+            entries.push(bare_playlist_entry(
                 playlist,
                 index,
                 user_id.unwrap_or(""),
                 app.can_edit_playlist(playlist),
                 0,
-                EntryArt::of(app),
             ));
         }
     }
@@ -798,6 +801,7 @@ fn folder_rows(app: &App, user_id: &str, entries: &mut Vec<Entry>) {
                 }
                 let collapsed = app.collapsed_folders.contains(id);
                 entries.push(Entry {
+                    bare: false,
                     image: None,
                     grid_image: None,
                     name: if name.is_empty() {
@@ -848,14 +852,12 @@ fn folder_rows(app: &App, user_id: &str, entries: &mut Vec<Entry>) {
                 if hidden_from.is_some() && !app.settings.pinned_contexts.contains(uri) {
                     continue;
                 }
-                entries.push(playlist_entry(
-                    app.locale,
+                entries.push(bare_playlist_entry(
                     playlist,
                     *index,
                     user_id,
                     app.can_edit_playlist(playlist),
                     depth,
-                    EntryArt::of(app),
                 ));
             }
         }
@@ -867,14 +869,12 @@ fn folder_rows(app: &App, user_id: &str, entries: &mut Vec<Entry>) {
             continue;
         }
         if !seen.contains(playlist.uri.as_str()) {
-            entries.push(playlist_entry(
-                app.locale,
+            entries.push(bare_playlist_entry(
                 playlist,
                 index,
                 user_id,
                 app.can_edit_playlist(playlist),
                 0,
-                EntryArt::of(app),
             ));
         }
     }
@@ -967,6 +967,59 @@ impl EntryArt {
     }
 }
 
+/// Spindle: a playlist's row without its covers and second line. The list
+/// holds every playlist and is built anew each frame, while about fifteen
+/// rows are drawn: looking up four strings for each of a few hundred
+/// playlists was a quarter of the whole window's drawing time.
+fn bare_playlist_entry(
+    playlist: &crate::api::models::Playlist,
+    index: usize,
+    user_id: &str,
+    editable: bool,
+    depth: u8,
+) -> Entry {
+    Entry {
+        bare: true,
+        image: None,
+        grid_image: None,
+        name: playlist.name.clone(),
+        subtitle: String::new(),
+        grid_subtitle: String::new(),
+        page: Page::Playlist(playlist.id.clone()),
+        uri: playlist.uri.clone(),
+        round: false,
+        liked: false,
+        owned: playlist.owned_by(user_id),
+        editable,
+        playlist_index: Some(index),
+        folder: None,
+        depth,
+        added_at: None,
+    }
+}
+
+/// Spindle: the row as it is drawn, with what `bare_playlist_entry` left out.
+fn dressed<'a>(app: &App, entry: &'a Entry) -> std::borrow::Cow<'a, Entry> {
+    let playlist = entry
+        .playlist_index
+        .filter(|_| entry.bare)
+        .and_then(|index| app.library.playlists.get()?.get(index));
+    let Some(playlist) = playlist else {
+        return std::borrow::Cow::Borrowed(entry);
+    };
+    let mut full = playlist_entry(
+        app.locale,
+        playlist,
+        entry.playlist_index.unwrap_or(0),
+        "",
+        entry.editable,
+        entry.depth,
+        EntryArt::of(app),
+    );
+    full.owned = entry.owned;
+    std::borrow::Cow::Owned(full)
+}
+
 fn playlist_entry(
     locale: Locale,
     playlist: &crate::api::models::Playlist,
@@ -977,6 +1030,7 @@ fn playlist_entry(
     art: EntryArt,
 ) -> Entry {
     Entry {
+        bare: false,
         image: pick_image(&playlist.images, art.row).map(str::to_string),
         grid_image: pick_image(&playlist.images, art.grid).map(str::to_string),
         name: playlist.name.clone(),
@@ -1319,6 +1373,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     album.artists.iter().map(|artist| artist.name.as_str()),
                 );
                 entries.push(Entry {
+                    bare: false,
                     image: pick_image(&album.images, art.row).map(str::to_string),
                     grid_image: pick_image(&album.images, art.grid).map(str::to_string),
                     name: album.name.clone(),
@@ -1348,6 +1403,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     continue;
                 }
                 entries.push(Entry {
+                    bare: false,
                     image: pick_image(&artist.images, art.row).map(str::to_string),
                     grid_image: pick_image(&artist.images, art.grid).map(str::to_string),
                     name: artist.name.clone(),
@@ -1382,6 +1438,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     continue;
                 }
                 entries.push(Entry {
+                    bare: false,
                     image: pick_image(&show.images, art.row).map(str::to_string),
                     grid_image: pick_image(&show.images, art.grid).map(str::to_string),
                     name: show.name.clone(),
@@ -1495,7 +1552,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             });
             let art = app.backend.art().clone();
             super::widgets::virtual_rows(ui, entries.len(), row_height, |ui, index| {
-                let entry = &entries[index];
+                let entry = dressed(app, &entries[index]);
+                let entry = &*entry;
                 if !app.settings.sidebar_compact
                     && let Some(image) = &entry.image
                 {
@@ -1867,7 +1925,8 @@ fn library_grid(
             let start = row * layout.columns;
             let end = (start + layout.columns).min(entries.len());
             for index in start..end {
-                let entry = &entries[index];
+                let entry = dressed(app, &entries[index]);
+                let entry = &*entry;
                 let entry_id = (
                     entry.ordering_key(),
                     entry.liked,
