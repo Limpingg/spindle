@@ -43,6 +43,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let greeting = crate::util::greeting(app.locale);
     theme::text(ui, greeting.as_ref(), theme::bold(30.0), palette.text);
     ui.add_space(12.0);
+    if app.reconnect_due() {
+        reconnect_notice(app, ui);
+        ui.add_space(12.0);
+    }
     ui.scope(|ui| quick_access(app, ui));
     ui.add_space(16.0);
 
@@ -70,6 +74,66 @@ struct Tile {
     /// A song played on its own, which the tile plays and whose menu it
     /// offers, rather than a playlist, album or artist.
     song: Option<crate::api::models::Track>,
+}
+
+/// Spindle: says that Spotify refused the saved playback login, with the
+/// button that repairs it. See `App::reconnect_due`.
+fn reconnect_notice(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let waiting = matches!(
+        app.local_playback,
+        crate::backend::LocalPlayback::Authorizing
+            | crate::backend::LocalPlayback::Connecting
+            | crate::backend::LocalPlayback::WaitingForNetwork
+    );
+    egui::Frame::new()
+        .fill(palette.surface)
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(16, 12))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let button = 132.0;
+                ui.allocate_ui(
+                    egui::vec2((ui.available_width() - button).max(120.0), 0.0),
+                    |ui| {
+                        ui.vertical(|ui| {
+                            theme::text(
+                                ui,
+                                gettext(app.locale, "Reconnect Spotify"),
+                                theme::semibold(14.0),
+                                palette.text,
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(if waiting {
+                                        gettext(app.locale, "Approve Spindle in your browser.")
+                                    } else {
+                                        gettext(app.locale, "Spotify ended this computer's fast connection. Songs still play, but Home, playlists and search are slower until you reconnect.")
+                                    })
+                                    .font(theme::regular(13.0))
+                                    .color(palette.secondary),
+                                )
+                                .wrap(),
+                            );
+                        });
+                    },
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if waiting {
+                        theme::spinner(ui, 18.0, palette.accent);
+                    } else if theme::pill_button(
+                        ui,
+                        &palette,
+                        &gettext(app.locale, "Reconnect"),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.actions.push(crate::model::Action::EnablePlayback);
+                    }
+                });
+            });
+        });
 }
 
 /// The height of a quick-access tile, and so the side of its cover.

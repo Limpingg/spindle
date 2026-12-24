@@ -2186,6 +2186,7 @@ impl Worker {
         commands: mpsc::UnboundedSender<Command>,
         waker: Waker,
     ) -> Self {
+        let kept_releases = dirs.state.join(crate::new_releases::KEPT_FILE);
         Self {
             soloist_output_volume: crate::soloist::OutputVolume::default(),
             soloist: None,
@@ -2211,7 +2212,10 @@ impl Worker {
             web_client_id,
             api: Arc::new(ApiGateway::new(http.clone(), activity)),
             made_for_you: Arc::new(crate::made_for_you::MadeForYou::new(http.clone())),
-            new_releases: Arc::new(crate::new_releases::NewReleases::new(http.clone())),
+            new_releases: Arc::new(crate::new_releases::NewReleases::new(
+                http.clone(),
+                kept_releases,
+            )),
             connect: Arc::default(),
             receiver_discovery: None,
             background_session: Arc::new(tokio::sync::Semaphore::new(4)),
@@ -3892,7 +3896,12 @@ impl Worker {
         self.forget_remembered_users();
         self.rootlist_pending = false;
         self.made_for_you = Arc::new(crate::made_for_you::MadeForYou::new(self.http.clone()));
-        self.new_releases = Arc::new(crate::new_releases::NewReleases::new(self.http.clone()));
+        let kept = self.dirs.state.join(crate::new_releases::KEPT_FILE);
+        let _ = std::fs::remove_file(&kept);
+        self.new_releases = Arc::new(crate::new_releases::NewReleases::new(
+            self.http.clone(),
+            kept,
+        ));
         self.session.send_modify(|generation| *generation += 1);
         // Friends' names belong to the account that read them.
         self.friend_names = Arc::default();
@@ -6015,7 +6024,7 @@ fn friendly_connect_error(error: &anyhow::Error) -> String {
 
 /// Spotify refused the playback grant itself, as opposed to the connection
 /// failing on the way.
-fn is_rejected_grant(error: Option<&str>) -> bool {
+pub(crate) fn is_rejected_grant(error: Option<&str>) -> bool {
     error.is_some_and(|msg| {
         let lower = msg.to_lowercase();
         lower.contains("badcredentials")
@@ -10819,7 +10828,10 @@ mod session_tests {
             handle(
                 &api,
                 &crate::made_for_you::MadeForYou::new(crate::http::Http::default()),
-                &crate::new_releases::NewReleases::new(crate::http::Http::default()),
+                &crate::new_releases::NewReleases::new(
+                    crate::http::Http::default(),
+                    std::path::PathBuf::from("no-such-folder/new-releases.json"),
+                ),
                 &crate::sonos::Controller::default(),
                 None,
                 &background_session,

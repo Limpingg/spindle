@@ -643,7 +643,8 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             .show(ui, |ui| {
                 current_card(app, ui, &rows, &local_id, &active_id);
                 ui.add_space(8.0);
-                if !app.local_ready && app.soloist_device_id.is_none() {
+                // Spindle: a refused login is repaired here with Soloist on too.
+                if !app.local_ready && (app.soloist_device_id.is_none() || app.reconnect_due()) {
                     enable_playback_row(app, ui);
                 }
                 let others: Vec<&OutputRow> = rows

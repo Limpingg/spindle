@@ -791,6 +791,29 @@ is 8 us every 2 s, unchanged: nothing is left to win there.
 Not seen on a screen or against Spotify: the renewal and the held reads
 have unit tests only. Read the next log for "renewed" and "home loaded".
 
+## Reconnect notice, New releases kept on disk (1.0.19, 2026-12-23)
+
+Nick's PC log (1.0.18, RTX 4090): first frame 184 ms, signed in 418 ms,
+home loaded 2953 ms (1.0.17 the same evening: 248, 816, 4509). Resuming a
+song through Soloist took 130 ms from command to sound.
+- The PC had the Mac's trouble too: "Bad credentials" at each start, and
+  the 1.0.18 renewal failed because Spotify had revoked the browser
+  approval as well ("The grant expired or was revoked"). The cause is not
+  known. Only a new approval helps, and nothing offered one: "Set up
+  playback here" was hidden while Soloist is a device, which is always.
+  `App::playback_refused` / `reconnect_due` now show a notice on Home and
+  that row in the Connect panel until a session comes up. Demo: `--demo-show
+  reconnect`.
+- "Spotify quota refused source=personal" two seconds after the second
+  start in 20 s: each start without a session asked about up to 50 followed
+  artists for New releases, and the answer lived in memory for an hour. It
+  is now kept in the state folder (new-releases.json) for 12 hours and
+  removed on sign-out.
+- The log had "the window stalled for 557 ms in one update" with nothing to
+  say why. `timeline::step` now logs `frame: <step> took <ms> ms` for any
+  step of a frame over 80 ms. Read it in the next log before guessing.
+Seen in the demo only, not against Spotify.
+
 ## Edit details from the page (1.0.10, 2026-12-11)
 
 Nick did not know Spindle could change a playlist's cover and description:

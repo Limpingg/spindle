@@ -8,7 +8,8 @@
 //! read: the mutation that marks its items as seen is never sent, so reading
 //! here leaves the bell in Spotify's apps as it was.
 
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
 use librespot_core::Session;
 
@@ -29,18 +30,44 @@ pub const FALLBACK_ARTISTS: usize = 50;
 
 /// How long the Web API stand-in's answer is kept: it costs a request for
 /// each followed artist, and releases come out once a day at most.
-const FALLBACK_AGE: Duration = Duration::from_secs(60 * 60);
+///
+/// Spindle: twelve hours, and in a file. It was an hour and in memory only,
+/// so each start without a playback session sent about 51 requests again,
+/// and two starts close together used up a personal app's whole quota.
+const FALLBACK_AGE: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// The stand-in's last answer, in the state folder.
+pub const KEPT_FILE: &str = "new-releases.json";
+
+/// By the wall clock, which goes on between runs and while asleep.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Kept {
+    account: String,
+    at: SystemTime,
+    albums: Vec<Album>,
+}
+
+impl Kept {
+    /// The answer, for the account it belongs to and while it is recent. A
+    /// time in the future (the clock was set back) does not count.
+    fn albums_for(&self, account: &str) -> Option<Vec<Album>> {
+        let recent = self.at.elapsed().is_ok_and(|age| age < FALLBACK_AGE);
+        (self.account == account && recent).then(|| self.albums.clone())
+    }
+}
 
 /// The feed reader, with the Web API stand-in's last answer for one account.
 pub struct NewReleases {
     http: Http,
-    fallback: tokio::sync::Mutex<Option<(String, Instant, Vec<Album>)>>,
+    file: PathBuf,
+    fallback: tokio::sync::Mutex<Option<Kept>>,
 }
 
 impl NewReleases {
-    pub fn new(http: Http) -> Self {
+    pub fn new(http: Http, file: PathBuf) -> Self {
         Self {
             http,
+            file,
             fallback: tokio::sync::Mutex::default(),
         }
     }
@@ -56,16 +83,32 @@ impl NewReleases {
 
     /// The Web API stand-in's answer for `account`, while it is recent.
     pub async fn cached_fallback(&self, account: &str) -> Option<Vec<Album>> {
-        self.fallback
-            .lock()
-            .await
-            .as_ref()
-            .filter(|(owner, at, _)| owner == account && at.elapsed() < FALLBACK_AGE)
-            .map(|(_, _, albums)| albums.clone())
+        let mut fallback = self.fallback.lock().await;
+        if fallback.is_none() {
+            *fallback = tokio::fs::read(&self.file)
+                .await
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        }
+        fallback.as_ref()?.albums_for(account)
     }
 
     pub async fn keep_fallback(&self, account: &str, albums: &[Album]) {
-        *self.fallback.lock().await = Some((account.to_owned(), Instant::now(), albums.to_vec()));
+        let kept = Kept {
+            account: account.to_owned(),
+            at: SystemTime::now(),
+            albums: albums.to_vec(),
+        };
+        if let Ok(bytes) = serde_json::to_vec(&kept) {
+            let file = self.file.clone();
+            // Written off the runtime's threads: it waits for the disk.
+            tokio::task::spawn_blocking(move || {
+                if let Err(error) = fastframe_file::write_private(&file, bytes) {
+                    log::warn!("could not keep the new releases: {error}");
+                }
+            });
+        }
+        *self.fallback.lock().await = Some(kept);
     }
 }
 
@@ -278,6 +321,40 @@ mod tests {
                 }
             }
         })
+    }
+
+    /// Spindle: the next start reads the stand-in's answer from the file
+    /// instead of asking about every followed artist again.
+    #[tokio::test]
+    async fn the_next_start_keeps_the_stand_ins_answer() {
+        let folder =
+            std::env::temp_dir().join(format!("spindle-new-releases-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join(KEPT_FILE);
+        let http = Http::default;
+        let album = Album {
+            name: "Kept".into(),
+            ..Album::default()
+        };
+        let first = NewReleases::new(http(), file.clone());
+        assert!(first.cached_fallback("alice").await.is_none());
+        first.keep_fallback("alice", std::slice::from_ref(&album)).await;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !file.is_file() {
+            assert!(std::time::Instant::now() < deadline, "nothing was written");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        let next = NewReleases::new(http(), file);
+        assert!(next.cached_fallback("bob").await.is_none(), "another account");
+        assert_eq!(next.cached_fallback("alice").await.unwrap()[0].name, "Kept");
+        let old = Kept {
+            account: "alice".into(),
+            at: SystemTime::now() - FALLBACK_AGE,
+            albums: vec![album],
+        };
+        assert!(old.albums_for("alice").is_none(), "too old");
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     #[test]

@@ -62,9 +62,7 @@ Tests
 - `cargo +1.98.0 test --no-default-features --lib --bins --tests`.
   examples/ still name the `spotifast` crate and do not build.
 - Known failures: tests/branding.rs on two upstream guide pages under
-  docs/_guide, and
-  `demo::tests::storage_shows_measured_sizes_and_refreshes_after_clearing`
-  under load (it passes alone).
+  docs/_guide.
 - Don't edit Spotifast's own tests to make a change pass: they conflict at
   every merge.
 - New settings that move the layout default to off under cfg(test).
@@ -72,8 +70,8 @@ Tests
 Looking into a problem
 - Read Nick's spindle.log before guessing. On Windows it is in
   %LOCALAPPDATA%\paolino\spindle\data; settings.json is in
-  %APPDATA%\paolino\spindle\config. `startup:`, `play:` and `slow:` lines
-  carry the timings.
+  %APPDATA%\paolino\spindle\config. `startup:`, `play:`, `slow:` and
+  `frame:` lines carry the timings.
 - Background clicks do nothing in Spindle on the Mac. Ask Nick for full
   control and click by coordinate, and uncover the window before judging a
   screenshot.
@@ -247,6 +245,7 @@ notes/history.md`) and read the matching section before changing that area:
 - Themes cost nothing behind a game (1.0.16, 2026-12-13)
 - Networking: tokens, quota and the command loop (1.0.17, 2026-12-13)
 - Fewer requests at start, playback login renewal (1.0.18, 2026-12-23)
+- Reconnect notice, New releases kept on disk (1.0.19, 2026-12-23)
 - Edit details from the page (1.0.10, 2026-12-11)
 - Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 - Spotifast 0.15 to 0.17.2 (Spindle 0.17.201, 2026-11-25)

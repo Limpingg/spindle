@@ -577,6 +577,10 @@ pub struct App {
     /// Local playback is authorized and the engine is connected.
     pub local_ready: bool,
     pub local_playback: LocalPlayback,
+    /// Spindle: Spotify refused the saved playback login and it could not be
+    /// renewed. Home and the Connect panel offer to connect again until a
+    /// session comes up (`App::reconnect_due`).
+    pub playback_refused: bool,
     pub soloist_status: crate::soloist::Status,
     pub soloist_audio: bool,
     pub soloist_streams: Vec<crate::soloist::quality::Stream>,
@@ -1487,6 +1491,7 @@ impl App {
             local_transfer_sequence: None,
             local_ready: false,
             local_playback: LocalPlayback::Unavailable,
+            playback_refused: false,
             soloist_status: crate::soloist::Status::Off,
             soloist_audio: false,
             soloist_streams: Vec::new(),
@@ -4011,6 +4016,7 @@ impl App {
                 self.local_ready = false;
                 self.local_device_id = None;
                 self.local_playback = LocalPlayback::Unavailable;
+                self.playback_refused = false;
                 self.remote = None;
                 self.rootlist.clear();
                 self.rootlist_cache = None;
@@ -4036,6 +4042,7 @@ impl App {
         match &status {
             LocalPlayback::Ready { device_id } => {
                 crate::timeline::milestone("playback session ready");
+                self.playback_refused = false;
                 self.local_device_id = Some(device_id.clone());
                 let became_ready = !self.local_ready;
                 self.local_ready = true;
@@ -4109,6 +4116,7 @@ impl App {
             LocalPlayback::Failed(message) => {
                 crate::timeline::play_cancelled();
                 self.local_ready = false;
+                self.playback_refused |= crate::backend::is_rejected_grant(Some(message));
                 if self.queued_play.take().is_some() {
                     self.clear_play_pending();
                     self.intent_track = None;
@@ -4135,6 +4143,15 @@ impl App {
             LocalPlayback::Connecting | LocalPlayback::WaitingForNetwork => {}
         }
         self.local_playback = status;
+    }
+
+    /// Spindle: whether to offer connecting to Spotify again. With Soloist
+    /// on nothing did: songs play without the session, so the only sign was
+    /// a toast at start, and "Set up playback here" stays hidden while
+    /// Soloist is a device. Everything the session answers was slow for as
+    /// long as that lasted.
+    pub fn reconnect_due(&self) -> bool {
+        self.playback_refused && !self.local_ready
     }
 
     /// Whether the playlist list still waits for an answer, or failed to
@@ -16480,22 +16497,22 @@ impl App {
         if self.autoscroll.cancel_if_unfocused(ctx) {
             self.scrolling.stop();
         }
-        self.handle_control_commands();
+        crate::timeline::step("control commands", || self.handle_control_commands());
         self.quit_when_asked(crate::terminate::requested());
-        self.handle_events();
-        self.open_pending_link();
-        self.handle_media_commands();
-        self.sync_power(ctx);
+        crate::timeline::step("events", || self.handle_events());
+        crate::timeline::step("link", || self.open_pending_link());
+        crate::timeline::step("media keys", || self.handle_media_commands());
+        crate::timeline::step("power", || self.sync_power(ctx));
         self.sync_motion(ctx);
-        self.handle_tray();
-        self.handle_hotkeys(ctx);
+        crate::timeline::step("tray", || self.handle_tray());
+        crate::timeline::step("hotkeys", || self.handle_hotkeys(ctx));
         self.handle_app_menu(ctx);
         #[cfg(target_os = "macos")]
         self.handle_dock_menu();
         #[cfg(target_os = "macos")]
         self.handle_notch_commands();
-        self.tick(ctx);
-        self.note_listening();
+        crate::timeline::step("tick", || self.tick(ctx));
+        crate::timeline::step("listening", || self.note_listening());
         // MilkDrop runs in a child process and can outlive the main window.
         // Poll it before applying actions because its keys produce actions.
         #[cfg(feature = "milkdrop")]
@@ -16503,13 +16520,13 @@ impl App {
             self.sync_milkdrop(ctx);
             self.sync_milkdrop_pane(ctx);
         }
-        self.apply_actions(ctx);
+        crate::timeline::step("actions", || self.apply_actions(ctx));
         // Spindle: the playing song is worked out once for the rest of the
         // pass (nothing below changes playback), not by each of the ten
         // or so askers.
         self.refresh_frame_now();
-        self.sync_media_controls(ctx);
-        self.sync_window_title(ctx);
+        crate::timeline::step("media controls", || self.sync_media_controls(ctx));
+        crate::timeline::step("window title", || self.sync_window_title(ctx));
         self.remember_geometry(ctx);
         #[cfg(windows)]
         self.refit_undersized_window(ctx);
@@ -17070,7 +17087,7 @@ impl App {
         let ctx = &ctx;
         self.pixels_per_point = ctx.pixels_per_point();
         self.refresh_frame_now();
-        self.apply_theme(ctx);
+        crate::timeline::step("theme", || self.apply_theme(ctx));
         let autoscroll_on = crate::autoscroll::enabled(self.settings.middle_click_autoscroll);
         self.autoscroll.begin(ctx, autoscroll_on);
         if self.autoscroll.active() {
@@ -17108,9 +17125,9 @@ impl App {
         if self.settings.winamp_window {
             crate::ui::winamp::show(self, ui);
         } else {
-            crate::ui::show(self, ui);
+            crate::timeline::step("drawing", || crate::ui::show(self, ui));
         }
-        self.apply_actions(ctx);
+        crate::timeline::step("actions after drawing", || self.apply_actions(ctx));
         let autoscroll = self.autoscroll.finish(
             ctx,
             crate::autoscroll::enabled(self.settings.middle_click_autoscroll),
@@ -17125,7 +17142,7 @@ impl App {
             self.winamp.playlist_scroll = offset;
         }
         self.refresh_frame_now();
-        self.sync_media_controls(ctx);
+        crate::timeline::step("media controls after drawing", || self.sync_media_controls(ctx));
 
         if !self.toasts.is_empty() {
             // Spindle: a toast's countdown needs no 30 fps while a game has the focus.
@@ -36359,6 +36376,29 @@ mod tests {
         );
         app.handle_playback(LocalPlayback::Failed("test connection failure".into()));
         assert!(app.requested_track_preview().is_none());
+        app.backend.shutdown();
+    }
+
+    /// Spindle: a refused playback login offers its repair until a session
+    /// comes up, whatever happens in between.
+    #[test]
+    fn a_refused_playback_login_offers_to_reconnect_until_it_works() {
+        let mut app = headless_app();
+        assert!(!app.reconnect_due());
+        app.handle_playback(LocalPlayback::Failed("connection reset".into()));
+        assert!(!app.reconnect_due(), "a network failure retries by itself");
+        app.handle_playback(LocalPlayback::Failed(
+            "Spotify rejected the saved sign-in. Please sign in again.".into(),
+        ));
+        assert!(app.reconnect_due());
+        app.handle_playback(LocalPlayback::Authorizing);
+        assert!(app.reconnect_due(), "the browser is open");
+        app.handle_playback(LocalPlayback::Unavailable);
+        assert!(app.reconnect_due(), "the approval was cancelled");
+        app.handle_playback(LocalPlayback::Ready {
+            device_id: "this-computer".into(),
+        });
+        assert!(!app.reconnect_due());
         app.backend.shutdown();
     }
 
