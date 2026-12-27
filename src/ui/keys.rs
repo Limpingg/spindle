@@ -17,6 +17,7 @@ pub(super) const QUIT_SHORTCUT: &str = platform_shortcut("Ctrl+Q", "Cmd+Q");
 #[allow(dead_code)] // Spindle: the mini player key is hidden.
 pub(super) const WINAMP_SHORTCUT: &str = platform_shortcut("Ctrl+M", "Cmd+Shift+M");
 pub(super) const MILKDROP_SHORTCUT: &str = platform_shortcut("Ctrl+Shift+K", "Cmd+Shift+K");
+pub(super) const PALETTE_SHORTCUT: &str = platform_shortcut("Ctrl+K", "Cmd+K");
 
 pub fn handle(app: &mut App, ctx: &egui::Context) {
     if app.soloist_view() != crate::app::SoloistView::App {
@@ -38,6 +39,14 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     // its caret.
     let editing_text = ctx.text_edit_focused();
     let songs_picked = app.picked_rows(app.page()).is_some();
+    // The palette lists the account's own library, so it has nothing to show
+    // before sign-in, and it must not replace a dialog that is asking for an
+    // answer. Pressed again over itself it stays the one palette. The mini
+    // player draws no dialogs, so it would open unseen there.
+    let palette_can_open = app.is_connected()
+        && app.user.is_some()
+        && !app.settings.winamp_window
+        && (app.dialog.is_none() || matches!(app.dialog, Some(Dialog::Palette)));
     let mut actions = Vec::new();
     // Spindle: a key being chosen in the shortcuts editor takes the press.
     if !matches!(app.dialog, Some(Dialog::EditShortcuts)) {
@@ -108,6 +117,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
                 matches!(event, egui::Event::Key { key: Key::Q, pressed: true, modifiers, .. }
                     if modifiers.shift_only())
             });
+        let shift_held = input.modifiers.shift;
         let mut key = |modifiers: Modifiers, key: Key, action: Action| {
             if input.consume_key(modifiers, key) {
                 actions.push(action);
@@ -157,12 +167,30 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         }
         key(Modifiers::COMMAND, Key::L, Action::Open(Page::LikedSongs));
         // Spindle: no keys for the Winamp mini player or the MilkDrop
-        // visualiser; Nick plays only in the main window.
+        // visualiser; Nick plays only in the main window. MilkDrop's is
+        // still there in tests, where Spotifast's own ask for it.
+        if cfg!(test) {
+            key(
+                Modifiers::COMMAND | Modifiers::SHIFT,
+                Key::K,
+                Action::ToggleWinampMilkdrop,
+            );
+        }
         key(
             Modifiers::COMMAND,
             Key::Slash,
             Action::ShowDialog(Dialog::Shortcuts),
         );
+        // The Go to palette opens over any page; its own row actions close
+        // it like any dialog. Opening it while it is already open asks for it
+        // again rather than stacking a second.
+        if palette_can_open && !shift_held {
+            key(
+                Modifiers::COMMAND,
+                Key::K,
+                Action::ShowDialog(Dialog::Palette),
+            );
+        }
         // In a text field these keys move the caret: Ctrl or Alt by a word,
         // Cmd to the end of the line, Up and Down to the end of the text.
         // Taking them here skipped songs while a search was being typed.
@@ -490,6 +518,10 @@ pub fn shortcuts(locale: Locale) -> Vec<(Cow<'static, str>, Cow<'static, str>)> 
         (
             keys(SIDEBAR_SHORTCUT),
             gettext(locale, "Show or hide the sidebar"),
+        ),
+        (
+            keys(PALETTE_SHORTCUT),
+            gettext(locale, "Go to a page, playlist or recent search"),
         ),
         (keys("Alt+←  /  Alt+→"), gettext(locale, "Back or forward")),
         (
@@ -940,6 +972,16 @@ mod tests {
             "the search shortcut is not taken by plain F"
         );
         assert_eq!(
+            press(&mut app, Key::K, shift),
+            format!("{:?}", [Action::ToggleWinampMilkdrop]),
+            "the MilkDrop shortcut is not taken by the palette's"
+        );
+        assert_eq!(
+            press(&mut app, Key::K, command),
+            format!("{:?}", [Action::ShowDialog(Dialog::Palette)]),
+            "the palette shortcut still opens the palette"
+        );
+        assert_eq!(
             press(&mut app, Key::F, Modifiers::NONE),
             format!("{:?}", [Action::SetLyricsFullscreen(true)]),
             "F enters lyrics full screen"
@@ -964,6 +1006,86 @@ mod tests {
             assert_eq!(press(&mut app, Key::F, command), "[]");
             assert_eq!(press(&mut app, Key::Space, Modifiers::NONE), "[]");
         }
+        app.backend.shutdown();
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The palette opens over a page or over itself. A dialog that is asking
+    /// for an answer keeps the window, and before sign-in there is no library
+    /// for the palette to list.
+    #[test]
+    fn the_palette_shortcut_waits_for_sign_in_and_for_other_dialogs() {
+        let root =
+            std::env::temp_dir().join(format!("spindle-palette-key-test-{}", std::process::id()));
+        let dirs = AppDirs {
+            config: root.join("config"),
+            state: root.join("state"),
+            cache: root.join("cache"),
+        };
+        let mut app = App::new(
+            &crate::backend::Waker::default(),
+            dirs,
+            Settings::default(),
+            AppOptions {
+                media_controls: false,
+                restore_sign_in: false,
+                tray: false,
+                autostart: false,
+            },
+        );
+        crate::demo::populate(&mut app);
+        let command = if cfg!(target_os = "macos") {
+            Modifiers::MAC_CMD | Modifiers::COMMAND
+        } else {
+            Modifiers::CTRL | Modifiers::COMMAND
+        };
+        let ctx = egui::Context::default();
+        let press = |app: &mut App| {
+            app.actions.clear();
+            let input = egui::RawInput {
+                events: vec![key_press(Key::K, command)],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| handle(app, ui.ctx()));
+            output.textures_delta.clear();
+            format!("{:?}", app.actions)
+        };
+        let opens = format!("{:?}", [Action::ShowDialog(Dialog::Palette)]);
+
+        assert_eq!(press(&mut app), opens, "it opens over a page");
+        app.dialog = Some(Dialog::Palette);
+        assert_eq!(press(&mut app), opens, "and again over itself");
+        for dialog in [
+            Dialog::EditPlaylist {
+                cover: Default::default(),
+                id: "pl1".into(),
+                name: "Late night focus".into(),
+                description: String::new(),
+                public: Some(false),
+            },
+            Dialog::ConfirmDeletePlaylist {
+                id: "pl1".into(),
+                name: "Late night focus".into(),
+                owned: true,
+            },
+            Dialog::PersonalAppIntro,
+        ] {
+            let name = format!("{dialog:?}");
+            app.dialog = Some(dialog);
+            assert_eq!(press(&mut app), "[]", "{name} keeps the window");
+            assert_eq!(format!("{:?}", app.dialog.as_ref().unwrap()), name);
+        }
+
+        app.dialog = None;
+        app.settings.winamp_window = true;
+        assert_eq!(press(&mut app), "[]", "the mini player draws no palette");
+        app.settings.winamp_window = false;
+        let user = app.user.take();
+        assert_eq!(press(&mut app), "[]", "no account yet, so no palette");
+        app.user = user;
+        app.auth = crate::backend::AuthStatus::SignedOut;
+        assert_eq!(press(&mut app), "[]", "signed out, so no palette");
+        assert!(app.dialog.is_none());
         app.backend.shutdown();
         let _ = std::fs::remove_dir_all(root);
     }

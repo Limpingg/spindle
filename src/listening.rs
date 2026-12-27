@@ -247,7 +247,7 @@ impl Listening {
 
 /// Today's local date, "2026-12-10".
 pub fn today() -> String {
-    jiff::Zoned::now().date().to_string()
+    jiff::ZonedDateTime::now().date().to_string()
 }
 
 /// "48 min", "2 hr 5 min", "1,204 hr".

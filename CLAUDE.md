@@ -128,7 +128,8 @@ conflict only where Spindle's own changes meet Spotifast's.
   time, made 2026-12-11 at Nick's request): it looks for the open issue,
   and only then clones, runs the script, resolves, tests, pushes and
   releases, or comments on the issue with what blocked it. Its first real
-  run has not happened yet. Issue 1 (October, stale) was closed the same
+  run merged Spotifast 0.19.0 (2026-12-27). When the egui lines in Cargo.toml
+  conflict, the script misses a moved revision: check it by hand. Issue 1 (October, stale) was closed the same
   day so the next conflict opens a new one.
 - Never change the rename rules casually: a changed rule makes the next
   renamed base differ from the one main was built on. If a rule must
@@ -247,6 +248,7 @@ notes/history.md`) and read the matching section before changing that area:
 - Fewer requests at start, playback login renewal (1.0.18, 2026-12-23)
 - Reconnect notice, New releases kept on disk (1.0.19, 2026-12-23)
 - Edit details from the page (1.0.10, 2026-12-11)
+- Spotifast 0.19.0 (Spindle 1.19.1, 2026-12-27)
 - Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 - Spotifast 0.15 to 0.17.2 (Spindle 0.17.201, 2026-11-25)
 - Spotifast 0.14.2 (Spindle 0.14.201, 2026-10-27)

@@ -395,26 +395,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             // Its empty space is the visualizer's control, as Winamp's
             // visualizer was: a click moves to the next mode. The controls
             // drawn after it take their own clicks.
-            if app.settings.player_bar_vis_click && app.visualizers_available() {
-                let empty = ui.interact(
-                    behind,
-                    ui.scope_id().with("player-bar-visualizer"),
-                    Sense::click(),
-                );
-                // An open tooltip stays while the pointer is inside its widget's
-                // rect, and this one spans the bar: offer it only while the empty
-                // space itself is hovered, not the controls over it.
-                let empty = if empty.hovered() {
-                    empty.on_hover_text_at_pointer(gettext(
-                        app.locale,
-                        "Click to change the visualizer",
-                    ))
-                } else {
-                    empty
-                };
-                if empty.clicked() {
-                    app.actions.push(Action::CyclePlayerBarVis);
-                }
+            let empty =
+                (app.settings.player_bar_vis_click && app.visualizers_available()).then(|| {
+                    ui.interact(
+                        behind,
+                        ui.scope_id().with("player-bar-visualizer"),
+                        Sense::click(),
+                    )
+                });
+            if empty.as_ref().is_some_and(egui::Response::clicked) {
+                app.actions.push(Action::CyclePlayerBarVis);
             }
             // Spindle: no rule on top; the gutter under the panes divides.
             let width = rect.width();
@@ -442,6 +432,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             );
             let transport_right = center.center().x + transport_width() / 2.0;
             extras(app, &mut right_ui, now.as_ref(), transport_right);
+            // An open tooltip stays while the pointer is inside its widget's
+            // rect, and this one spans the bar: offer it only while the empty
+            // space itself is hovered, not the controls over it.
+            if let Some(empty) = empty
+                && empty.hovered()
+            {
+                empty.on_hover_text_at_pointer(gettext(
+                    app.locale,
+                    "Click to change the visualizer",
+                ));
+            }
         });
 }
 
@@ -841,6 +842,18 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     let add_width = if now.is_episode { 0.0 } else { 42.0 };
     let text_left = cover_rect.right() + 12.0;
     let text_width = (region.right() - text_left - add_width).max(40.0);
+    // What Soloist reports for the song, on a line of its own under the
+    // artist, as Spotify's Lossless is. Without it the two lines stay centred.
+    let format = app.soloist_stream(&now.uri).map(|stream| {
+        let colour = if stream.lossless() {
+            palette.accent
+        } else {
+            palette.secondary
+        };
+        let detail = stream_detail(app.locale, stream, app.settings.soloist_normalize);
+        (stream.label(), colour, detail)
+    });
+    let format_font = theme::medium(12.0);
     let displayed_text_width: f32 = {
         let title =
             ui.painter()
@@ -850,9 +863,24 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             theme::regular(12.0),
             palette.secondary,
         );
-        title.size().x.max(subtitle.size().x).min(text_width)
+        let format = format.as_ref().map_or(0.0, |(label, colour, _)| {
+            ui.painter()
+                .layout_no_wrap(label.clone(), format_font.clone(), *colour)
+                .size()
+                .x
+        });
+        title
+            .size()
+            .x
+            .max(subtitle.size().x)
+            .max(format)
+            .min(text_width)
     };
-    let info_rect = Rect::from_min_size(pos2(text_left, cy - 18.0), vec2(text_width, 36.0));
+    let text_height = if format.is_some() { 53.0 } else { 36.0 };
+    let info_rect = Rect::from_min_size(
+        pos2(text_left, cy - text_height / 2.0),
+        vec2(text_width, text_height),
+    );
 
     let mut text_ui = ui.new_child(
         UiBuilder::new()
@@ -861,8 +889,14 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     );
     text_ui.set_clip_rect(info_rect.intersect(ui.clip_rect()));
     text_ui.spacing_mut().item_spacing.y = 2.0;
-    let title_response = theme::link(&mut text_ui, &now.title, theme::semibold(14.0), palette.text)
-        .interact(drag_sense);
+    // A title with nowhere to go reads as plain text: only a real
+    // destination earns the link's underline.
+    let title_response = if now.album_id.is_some() || now.show_id.is_some() {
+        theme::link(&mut text_ui, &now.title, theme::semibold(14.0), palette.text)
+    } else {
+        theme::text(&mut text_ui, &now.title, theme::semibold(14.0), palette.text)
+    }
+    .interact(drag_sense);
     if title_response.clicked() {
         if let Some(id) = &now.album_id {
             app.actions.push(Action::Open(Page::Album(id.clone())));
@@ -873,8 +907,14 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     let mut responses = vec![cover_response, title_response];
     text_ui.horizontal_top(|ui| {
         if now.artists.is_empty() {
-            let response = theme::link(ui, &now.subtitle, theme::regular(12.0), palette.secondary)
-                .interact(drag_sense);
+            // An episode: the line under the title is the show's name, a
+            // link only when the show's page exists.
+            let response = if now.show_id.is_some() {
+                theme::link(ui, &now.subtitle, theme::regular(12.0), palette.secondary)
+            } else {
+                theme::text(ui, &now.subtitle, theme::regular(12.0), palette.secondary)
+            }
+            .interact(drag_sense);
             if response.clicked()
                 && let Some(id) = &now.show_id
             {
@@ -902,6 +942,14 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             }
         }
     });
+    if let Some((label, colour, detail)) = format {
+        // It takes the pointer as the other lines do, so the visualizer
+        // behind it is not hovered and keeps its own tooltip away (#1512).
+        let response = theme::text(&mut text_ui, label, format_font, colour)
+            .interact(drag_sense)
+            .on_hover_text(detail);
+        responses.push(response);
+    }
     if responses
         .iter()
         .any(|response| response.drag_started_by(egui::PointerButton::Primary))
@@ -915,6 +963,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                 items: vec![item.clone()],
                 from: None,
                 source_playlist: None,
+                from_queue: false,
             },
         );
     }
@@ -1025,6 +1074,16 @@ fn transport_id(ui: &mut egui::Ui, name: &'static str) -> egui::Id {
     ui.scope_id().with(("transport", name))
 }
 
+/// Whether the transport draws its loading spinner in place of play/pause.
+/// It spins from a press of Play or a song pick until Spotify reacts. A play
+/// held for a connecting engine keeps the pause control instead: the wait may
+/// be long, and Pause is what cancels it (#1324).
+pub(crate) fn transport_shows_spinner(app: &App, now: Option<&NowPlaying>) -> bool {
+    let playing = now.is_some_and(|now| now.playing);
+    let loading = now.is_some_and(|now| now.loading);
+    (loading || app.any_play_pending()) && !(playing && app.play_held())
+}
+
 fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region: Rect) {
     let palette = app.palette;
     // Everything here is placed with explicit rects: egui's implicit rows
@@ -1039,7 +1098,6 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     let cy = region.center().y - 8.0;
     let enabled = now.is_some_and(|now| now.can_control) || app.is_connected();
     let playing = now.is_some_and(|now| now.playing);
-    let loading = now.is_some_and(|now| now.loading);
     let shuffle = now.map_or_else(|| app.playing_context_shuffle(), |now| now.shuffle);
     let repeat = now.map(|now| now.repeat).unwrap_or_default();
     let dim = if enabled {
@@ -1111,7 +1169,7 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     }
 
     let disc = slot(widths[2]);
-    if loading || app.any_play_pending() {
+    if transport_shows_spinner(app, now) {
         let mut cell = centered(ui, disc);
         theme::circle_spinner(
             &mut cell,
@@ -1308,6 +1366,7 @@ pub fn move_slot(order: &mut Vec<&'static str>, dragged: &str, target: &str) {
     }
 }
 
+/// The controls at the bar's right end.
 fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) {
     ui.spacing_mut().item_spacing.x = 6.0;
     let order = bar_order(&app.settings.player_bar_order);
@@ -1420,51 +1479,9 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_
         app.settings.player_bar_order = order.iter().map(|name| name.to_string()).collect();
         app.mark_settings_dirty();
     }
-    if stream_badge(app, ui, now, transport_right) {
+    if history_badge(app, ui, now, transport_right) {
         app.actions.push(Action::StartSoloistSetup);
     }
-}
-
-
-/// Draws the format badge, or the history badge; true when the history
-/// badge was clicked.
-fn stream_badge(app: &App, ui: &mut egui::Ui, now: Option<&NowPlaying>, transport_right: f32) -> bool {
-    let Some(stream) = now.and_then(|now| app.soloist_stream(&now.uri)) else {
-        return history_badge(app, ui, now, transport_right);
-    };
-    let palette = app.palette;
-    let colour = if stream.lossless() {
-        palette.accent
-    } else {
-        palette.secondary
-    };
-    let font = theme::semibold(12.0);
-    let galley = ui.painter().layout_no_wrap(stream.label(), font, colour);
-    let padding = vec2(6.0, 2.0);
-    let size = galley.size() + padding * 2.0;
-    let left = ui.min_rect().left() - ui.spacing().item_spacing.x - size.x;
-    if left - transport_right < TRANSPORT_GAP {
-        return false;
-    }
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let painter = ui.painter();
-    painter.rect_stroke(
-        rect,
-        4.0,
-        egui::Stroke::new(1.0, colour),
-        egui::StrokeKind::Inside,
-    );
-    painter.galley(rect.min + padding, galley, colour);
-    // Spindle: the words are put together when the tooltip shows, not on
-    // every frame Soloist plays.
-    response.on_hover_ui(|ui| {
-        ui.label(stream_detail(
-            app.locale,
-            stream,
-            app.settings.soloist_normalize,
-        ));
-    });
-    false
 }
 
 /// Spindle: plays through the built-in player never reach Spotify's

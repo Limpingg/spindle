@@ -71,6 +71,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 enlarged: view.image_url.as_deref(),
                 ..HeroImages::default()
             },
+            album_uri: None,
             liked: false,
             kind: gettext(locale, "Profile"),
             title: &view.name,
@@ -152,7 +153,7 @@ fn shelf(app: &mut App, ui: &mut egui::Ui, id: &str, title: &str, items: &[Profi
     }
     let palette = app.palette;
     let locale = app.locale;
-    widgets::shelf(ui, &palette, id, title, |ui| {
+    widgets::shelf(ui, &palette, app.locale, id, title, |ui| {
         for item in items {
             let kind = crate::util::uri_kind(&item.uri).unwrap_or("");
             let person = kind == "user";

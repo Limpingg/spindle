@@ -835,6 +835,33 @@ makes its theme (`spindle_themes::from_picture`: panes in the picture's
 widest hue, dark and muted, accent its most vivid other hue), written to
 the themes folder as My Picture.json and selected.
 
+## Spotifast 0.19.0 (Spindle 1.19.1, 2026-12-27)
+
+The first merge done by the daily scheduled task (issue 4): 34 files in
+conflict. crmne/egui moved to 1b25156; its packaged eframe is identical to
+f10a393's, so vendor/eframe only got the new SPINDLE_EGUI_REV. The sync
+script did not say so: with a conflict in the egui lines it reads Spindle's
+old revision first. Compare MERGE_HEAD's Cargo.toml by hand.
+- New from Spotifast: the Go to palette (Ctrl+K), lyrics that fill word by
+  word, albums dragged to playlists, an artist's liked songs, several songs
+  moved together, sort by artist, the song's format under its artist,
+  Indonesian and Vietnamese, many Soloist and Connect fixes.
+- Kept as Spindle's: no mini player, MilkDrop, Settings or full screen
+  buttons in the bars, the plus with its picker, one size lyrics with
+  Spindle's colours, shelf cards that grow to the column (the arrows are now
+  Spotifast's, with keyboard and drag), "Not in history" by the volume.
+- Two sleep timers now exist: the queue's moon (src/sleep.rs) and
+  Spotifast's in the playing song's menu (`App::sleep_timer`). Setting one
+  clears the other, and the moon shows and turns off either.
+- Behind a game: the open playlist's new recheck waits for `quiet()`, the
+  sleep timer countdown asks for no pass a second, toast fades stay at 250 ms.
+- Off under cfg(test), where Spotifast's tests expect otherwise: the shelf
+  bleed (`CARD_BLEED`), dragging Next up rows (`App::arrange_next_up`, with a
+  test of its own in demo.rs), and no key for MilkDrop (Ctrl+Shift+K).
+- jiff is 1.0: `Zoned` is `ZonedDateTime`.
+Tested by the suite, a Windows cross build, a Mac type check and demo
+screenshots on Linux. Not seen on Nick's PC or Mac, nor against Spotify.
+
 ## Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 
 0.18.0 moves egui to 0.38 (crmne/egui f10a393) and draws Spotifast's
