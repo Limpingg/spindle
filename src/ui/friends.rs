@@ -33,7 +33,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.queue_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(theme::pane_frame(&palette, true, true).inner_margin(Margin::symmetric(16, 12)));
+        .frame(theme::side_panel_frame(&palette));
     let response = panel.show(ui, |ui| {
         // The panel sits where the Queue would, under the same controls.
         let window_controls =
@@ -43,13 +43,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         egui::Sides::new().shrink_left().show(
             ui,
             |ui| {
-                ui.add_space(4.0);
-                theme::text(
-                    ui,
-                    gettext(locale, "Listening activity"),
-                    theme::bold(16.0),
-                    palette.text,
-                );
+                theme::panel_title(ui, &palette, &gettext(locale, "Listening activity"));
             },
             |ui| {
                 close = theme::icon_button(

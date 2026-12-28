@@ -77,7 +77,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                 COLUMN
             };
             let inner = if steps { column * 2.0 + GUTTER } else { COLUMN };
-            let card_width = inner + 72.0;
+            let card_width = inner + 64.0;
             let proxy_id = egui::Id::unique("login-proxy-open");
             let proxy_open = !soloist
                 && ui
@@ -106,8 +106,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
             Frame::new()
                 .fill(palette.panel)
                 .stroke(Stroke::new(1.0, palette.outline))
-                .corner_radius(CornerRadius::same(theme::RADIUS + 8))
-                .inner_margin(Margin::same(36))
+                .corner_radius(CornerRadius::same(theme::RADIUS_SHEET))
+                .inner_margin(Margin::same(32))
                 .shadow(egui::epaint::Shadow {
                     offset: [0, 16],
                     blur: 48,
@@ -117,7 +117,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                 .show(&mut card_ui, |ui| {
                     let scroll = egui::ScrollArea::vertical()
                         .id_salt("login-card-scroll")
-                        .max_height((card.height() - 72.0).max(0.0))
+                        .max_height((card.height() - 64.0).max(0.0))
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.set_width(inner);
@@ -206,7 +206,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
     let logo_size = if steps { 56.0 } else { 72.0 };
     let (logo, _) = ui.allocate_exact_size(Vec2::splat(logo_size), egui::Sense::hover());
     theme::logo(ui, logo.center(), logo_size);
-    ui.add_space(6.0);
+    ui.add_space(4.0);
     theme::text(
         ui,
         "Spindle",
@@ -235,7 +235,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
                     palette.text,
                 );
             });
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             if theme::link(
                 ui,
                 gettext(locale, "Didn't open? Open the sign-in page again"),
@@ -260,7 +260,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
                 theme::regular(12.5),
                 palette.secondary,
             );
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             if theme::pill_button(ui, &palette, &gettext(locale, "Cancel"), false).clicked() {
                 app.actions.push(Action::CancelSignIn);
             }
@@ -307,13 +307,14 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, connecting: bool, beside: Op
                 .is_some_and(crate::auth::looks_like_client_id);
             if ui
                 .add_enabled_ui(ready, |ui| {
-                    big_button(ui, app, &gettext(locale, "Sign in with Spotify"))
+                    // Spindle: readable while it waits for the Client ID.
+                    step_button(ui, app, &gettext(locale, "Sign in with Spotify"))
                 })
                 .inner
             {
                 app.actions.push(Action::SignIn);
             }
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             wrapped(
                 ui,
                 gettext(
@@ -373,10 +374,7 @@ fn client_id_field(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     let mut client_id = app.settings.web_client_id.clone().unwrap_or_default();
-    let response = Frame::new()
-        .fill(palette.surface)
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(12, 9))
+    let response = theme::input_frame(&palette)
         .show(ui, |ui| {
             super::widgets::text_edit(
                 ui,
@@ -466,7 +464,7 @@ fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32) {
         theme::regular(13.0),
         palette.secondary,
     );
-    ui.add_space(6.0);
+    ui.add_space(4.0);
     step(
         ui,
         &palette,
@@ -546,7 +544,7 @@ fn redirect_uri_row(app: &mut App, ui: &mut egui::Ui) {
 /// more, up to the `room` the window has.
 fn card_rect(rect: Rect, width: f32, base: f32, content: Option<f32>, room: f32) -> Rect {
     // The Frame's inner margin and its one-point stroke, above and below.
-    const MARGINS: f32 = 74.0;
+    const MARGINS: f32 = 66.0;
     let height = content
         .map_or(base, |content| content + MARGINS)
         .max(base)
@@ -596,7 +594,7 @@ fn proxy_fields(ui: &mut egui::Ui, app: &mut App) {
         }
     });
     if app.settings.proxy_mode.is_manual() {
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         if super::widgets::proxy_manual_form(
             ui,
             &palette,
@@ -608,7 +606,7 @@ fn proxy_fields(ui: &mut egui::Ui, app: &mut App) {
         ) {
             changed = true;
         }
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         super::widgets::proxy_scope_note(ui, &palette, app.locale, app.settings.proxy_mode);
         ui.add_space(8.0);
         ui.horizontal(|ui| {
@@ -648,7 +646,8 @@ fn big_button_painted(ui: &mut egui::Ui, app: &App, label: &str, readable: bool)
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_string(), theme::bold(15.0), color);
-    let size = Vec2::new(ui.available_width().min(300.0), 46.0);
+    // Spindle: as wide as the field above it.
+    let size = Vec2::new(ui.available_width(), 46.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
     let fill = if muted {

@@ -18,7 +18,9 @@ use super::line::{Flow, Line};
 
 pub const CARD_WIDTH: f32 = 172.0;
 /// The cover inside a card, within its 12 point padding.
-pub const CARD_ART: f32 = CARD_WIDTH - 24.0;
+pub const CARD_ART: f32 = CARD_WIDTH - 2.0 * CARD_PADDING;
+/// Around a card's cover, where the fill under the pointer shows.
+pub const CARD_PADDING: f32 = 12.0;
 pub const CARD_GAP: f32 = 14.0;
 pub const PAGE_PADDING: f32 = 24.0;
 
@@ -476,7 +478,7 @@ pub fn warm_card_covers(
     card_height: f32,
     url: impl Fn(usize) -> Option<String>,
 ) {
-    let columns = grid_columns(ui.available_width());
+    let columns = grid_columns(ui.available_width() + 2.0 * CARD_PADDING);
     let url = |index: usize| if index < count { url(index) } else { None };
     let rows = (count.div_ceil(columns), columns);
     warm_covers(
@@ -564,6 +566,15 @@ pub fn virtual_wrapped_cards(
     if count == 0 {
         return;
     }
+    over_the_margin(ui, |ui| wrapped_cards(ui, count, card_height, &mut card));
+}
+
+fn wrapped_cards(
+    ui: &mut Ui,
+    count: usize,
+    card_height: f32,
+    card: &mut impl FnMut(&mut Ui, usize),
+) {
     let spacing = CARD_GAP / 2.0;
     let row_width = ui.available_width().max(CARD_WIDTH);
     let cards_per_row = grid_columns(row_width);
@@ -586,6 +597,21 @@ pub fn virtual_wrapped_cards(
         ui.allocate_space(vec2(row_width, CARD_GAP));
     });
     ui.spacing_mut().item_spacing = previous_spacing;
+}
+
+/// Spindle: a card keeps [`CARD_PADDING`] around its cover, for the fill under
+/// the pointer. The grid takes that much of the page's margin on either side,
+/// so the covers themselves start under the page's title, as on Home's shelves.
+fn over_the_margin(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
+    let room = ui.available_rect_before_wrap();
+    let mut wider = ui.new_child(
+        UiBuilder::new()
+            .max_rect(room.expand2(vec2(CARD_PADDING, 0.0)))
+            .layout(egui::Layout::top_down(Align::Min)),
+    );
+    add_contents(&mut wider);
+    let height = wider.min_rect().bottom() - room.top();
+    ui.allocate_space(vec2(room.width(), height.max(0.0)));
 }
 
 /// How many cards a row of [`virtual_wrapped_cards`] `width` points wide
@@ -2138,7 +2164,9 @@ fn columns(width: f32, row: &TrackRow<'_>) -> Columns {
     Columns {
         number: if row.compact { 0.0 } else { 44.0 },
         cover: if row.show_cover {
-            if row.compact { 44.0 } else { 52.0 }
+            // Spindle: the cover, two points before it and twelve after,
+            // the distance every cover keeps from its text.
+            row_cover_size(row.compact) + 14.0
         } else {
             0.0
         },
@@ -3417,7 +3445,7 @@ pub fn drag_ghost(ctx: &egui::Context, palette: &Palette, locale: Locale) {
                 .fill(palette.overlay)
                 .stroke(Stroke::new(1.0, palette.outline))
                 .corner_radius(CornerRadius::same(theme::RADIUS))
-                .inner_margin(egui::Margin::symmetric(10, 6))
+                .inner_margin(egui::Margin::symmetric(12, 8))
                 .shadow(egui::epaint::Shadow {
                     offset: [0, 4],
                     blur: 16,
@@ -3856,9 +3884,11 @@ fn shelf_cards(
 
 /// A wrapping grid of cards.
 pub fn grid(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(CARD_GAP / 2.0, CARD_GAP);
-        add_contents(ui);
+    over_the_margin(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(CARD_GAP / 2.0, CARD_GAP);
+            add_contents(ui);
+        });
     });
 }
 
@@ -3934,7 +3964,7 @@ pub fn skeleton_cards_filling(
     min_height: f32,
 ) {
     let spacing = CARD_GAP / 2.0;
-    let columns = ((ui.available_width() + spacing) / (CARD_WIDTH + spacing))
+    let columns = ((ui.available_width() + 2.0 * CARD_PADDING + spacing) / (CARD_WIDTH + spacing))
         .floor()
         .max(1.0) as usize;
     let rows = count.max(1).div_ceil(columns);
@@ -4521,10 +4551,11 @@ fn setting_divider(ui: &mut Ui, palette: &Palette) {
     if top <= ui.min_rect().min.y + 2.0 {
         return;
     }
-    let y = top - 3.0;
+    // Midway: twelve points under the row above and over this one.
+    let y = top - 4.0;
     let x = ui.max_rect().x_range();
     ui.painter().hline(x, y, egui::Stroke::new(1.0, palette.rule()));
-    ui.add_space(4.0);
+    ui.add_space(8.0);
 }
 
 /// A labelled row in a settings section.
@@ -4545,7 +4576,7 @@ pub fn setting_note(ui: &mut Ui, palette: &Palette, label: &str, description: &s
     fastframe_ui::SettingItem::new(label)
         .description(description)
         .show_note(ui);
-    ui.add_space(10.0);
+    ui.add_space(8.0);
 }
 
 /// A settings row whose control needs `control_width` points, such as a
@@ -4576,7 +4607,7 @@ pub fn setting_row_sized(
         ui.set_min_width(reserved);
         control(ui);
     });
-    ui.add_space(10.0);
+    ui.add_space(8.0);
 }
 
 /// A labelled text field: the caption sits above the box.
@@ -4592,11 +4623,8 @@ pub fn labeled_field(
     let response = ui
         .vertical(|ui| {
             theme::text(ui, label, theme::medium(13.0), palette.text);
-            ui.add_space(6.0);
-            Frame::new()
-                .fill(palette.surface)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(12, 10))
+            ui.add_space(4.0);
+            theme::input_frame(palette)
                 .show(ui, |ui| {
                     text_edit(
                         ui,
@@ -4667,7 +4695,7 @@ pub fn proxy_manual_form(
             }
         });
     });
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         let half = ((ui.available_width() - 12.0) / 2.0).max(80.0);
@@ -4782,7 +4810,7 @@ pub fn copyable_text(
 ) {
     const GAP: f32 = 8.0;
     // The Frame's inner margin, on both sides.
-    const MARGIN: f32 = 20.0;
+    const MARGIN: f32 = 24.0;
     let now = ui.input(|input| input.time);
     let copied = ui
         .data(|data| data.get_temp::<f64>(id))
@@ -4793,8 +4821,8 @@ pub fn copyable_text(
     let body = |ui: &mut egui::Ui, room: Option<f32>| {
         Frame::new()
             .fill(palette.surface)
-            .corner_radius(CornerRadius::same(6))
-            .inner_margin(Margin::symmetric(10, 6))
+            .corner_radius(CornerRadius::same(theme::RADIUS))
+            .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 let label = egui::Label::new(
                     egui::RichText::new(text)
@@ -5575,6 +5603,24 @@ mod tests {
             top_ids[&shared], scrolled_ids[&shared],
             "card {shared} must keep its widget id when earlier rows leave the clip"
         );
+    }
+
+    /// Spindle: a grid's covers start under the page's title, and the last
+    /// one may end at the page's right edge.
+    #[test]
+    fn card_grids_start_a_cards_padding_before_the_page() {
+        let (mut left, mut page) = (f32::NAN, f32::NAN);
+        let size = vec2(800.0, 400.0);
+        let clip = Rect::from_min_size(pos2(0.0, 0.0), size);
+        run(size, clip, Vec::new(), |ui| {
+            page = ui.available_rect_before_wrap().left();
+            virtual_wrapped_cards(ui, 4, 180.0, |ui, index| {
+                if index == 0 {
+                    left = ui.min_rect().left();
+                }
+            });
+        });
+        assert_eq!(left + CARD_PADDING, page);
     }
 
     #[test]

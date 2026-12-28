@@ -169,7 +169,7 @@ pub fn listening_strip(app: &mut App, ui: &mut egui::Ui) {
         .exact_size(20.0)
         .resizable(false)
         .show_separator_line(false)
-        .frame(Frame::new().inner_margin(Margin::symmetric(16, 0)))
+        .frame(Frame::new().inner_margin(Margin::symmetric(theme::KEYLINE, 0)))
         .show(ui, |ui| {
             let label_font = theme::regular(11.5);
             let value_font = theme::medium(11.5);
@@ -297,7 +297,7 @@ pub fn connect_strip(app: &mut App, ui: &mut egui::Ui) {
         .frame(
             Frame::new()
                 .fill(fill)
-                .inner_margin(Margin::symmetric(16, 0)),
+                .inner_margin(Margin::symmetric(theme::KEYLINE, 0)),
         )
         .show(ui, |ui| {
             // Spindle: a status line read left to right from under the
@@ -381,14 +381,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .frame(
             Frame::new()
                 .fill(fill)
-                // Spindle: on the sidebar's content edge, 22 px in.
-                .inner_margin(Margin::symmetric(22, 0)),
+                // Spindle: on the line all content starts on.
+                .inner_margin(Margin::symmetric(theme::KEYLINE, 0)),
         )
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let now = app.now_playing();
             // The whole bar, margins included, behind everything else.
-            let behind = rect.expand2(vec2(16.0, 0.0));
+            let behind = rect.expand2(vec2(f32::from(theme::KEYLINE), 0.0));
             if visualizer(app, ui, behind, now.as_ref()) {
                 theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
             }

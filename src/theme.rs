@@ -124,11 +124,45 @@ impl Palette {
     /// Spindle: a quiet hairline between parts of a list or panel, under
     /// the 3:1 edge that controls take.
     pub fn rule(&self) -> Color32 {
+        // Spindle: a coloured theme's own ink, thinned; the plain dark and
+        // light themes keep their greys.
+        if self.tinted() {
+            let (ground, ink) = (self.card(), self.text);
+            let mix = |a: u8, b: u8| ((u16::from(a) * 85 + u16::from(b) * 15) / 100) as u8;
+            return Color32::from_rgb(
+                mix(ground.r(), ink.r()),
+                mix(ground.g(), ink.g()),
+                mix(ground.b(), ink.b()),
+            );
+        }
         if self.dark {
             Color32::from_rgb(0x2e, 0x34, 0x3d)
         } else {
             Color32::from_rgb(0xc9, 0xce, 0xd5)
         }
+    }
+
+    /// Whether a theme's window has a colour of its own, unlike Spindle's
+    /// plain dark and light ones.
+    fn tinted(&self) -> bool {
+        let plain = if self.dark { Self::dark() } else { Self::light() };
+        self.window != plain.window
+    }
+
+    /// Spindle: the fill of a card, between the pane and `surface`, so the
+    /// controls on it still stand out. Mixed from the theme's own colours:
+    /// a fixed grey sat on Igor's pink and on a song's colours alike.
+    pub fn card(&self) -> Color32 {
+        if !self.dark {
+            return self.surface;
+        }
+        let (pane, surface) = (self.pane(), self.surface);
+        let mix = |a: u8, b: u8| ((u16::from(a) + u16::from(b)) / 2) as u8;
+        Color32::from_rgb(
+            mix(pane.r(), surface.r()),
+            mix(pane.g(), surface.g()),
+            mix(pane.b(), surface.b()),
+        )
     }
 
     /// Spindle: the fill of the rounded panes.
@@ -345,10 +379,89 @@ fn status_detail(status: Option<fastframe_theme::Status>, locale: Locale) -> Cow
     }
 }
 
+/// Spindle's corners, one step per level, so what holds something is always
+/// rounder than what it holds: a cover `RADIUS_SMALL` (4), a row
+/// `RADIUS_ROW` (6), a card, menu or field `RADIUS` (8), a pane or dialog
+/// `RADIUS_LARGE` (12), a sheet over the whole window `RADIUS_SHEET` (16).
+/// Buttons, chips and search fields are pills. notes/design.md has the rest.
 pub const RADIUS: u8 = 8;
+pub const RADIUS_ROW: u8 = 6;
+pub const RADIUS_LARGE: u8 = 12;
+pub const RADIUS_SHEET: u8 = 16;
 /// Spindle: the gap between the window's panes, and their corner radius.
 pub const PANE_GAP: i8 = 8;
-pub const PANE_RADIUS: u8 = 10;
+pub const PANE_RADIUS: u8 = RADIUS_LARGE;
+
+/// Spindle: spacing, in steps of four points. egui adds `item_spacing`
+/// (8, 8) after every widget by itself, so `add_space(space::S)` between two
+/// widgets shows as 16: with both on the grid, so is every gap.
+pub mod space {
+    /// Between lines that read as one: a title and its subtitle.
+    pub const XS: f32 = 4.0;
+    /// Between parts of one thing.
+    pub const S: f32 = 8.0;
+    /// Between a cover and its text.
+    pub const M: f32 = 12.0;
+    /// Inside a card.
+    pub const L: f32 = 16.0;
+    /// From the window's edge to its content, and between sections.
+    pub const XL: f32 = 24.0;
+}
+
+/// Spindle: how far content sits from the window's edge in every pane, the
+/// player bar and the strips under it, so all of it starts on one line.
+pub const KEYLINE: i8 = 24;
+/// What a pane keeps inside its edge to put its content on [`KEYLINE`].
+pub const PANE_INSET: i8 = KEYLINE - PANE_GAP;
+
+/// Spindle: a card on a page or in a panel: one fill, one hairline, one
+/// corner. The hairline is the quiet `rule`, not the `outline` controls
+/// take, so a card never reads as something to press.
+pub fn card_frame(palette: &Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(palette.card())
+        .stroke(Stroke::new(1.0, palette.rule()))
+        .corner_radius(RADIUS)
+}
+
+/// Spindle: a box to type in, wherever it is that is not a search: filled,
+/// with an edge that says it takes text.
+pub fn input_frame(palette: &Palette) -> egui::Frame {
+    egui::Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(RADIUS)
+        .inner_margin(egui::Margin::symmetric(12, 8))
+}
+
+/// Spindle: from the top of a pane to the middle of the row at its head: the
+/// top bar's, which the sidebar's heading and the side panels' titles share.
+pub fn head_center() -> f32 {
+    let padding = if cfg!(windows) && fastframe_titlebar::enabled() {
+        // `topbar::show` balances the caption buttons with this much.
+        4.0
+    } else {
+        0.0
+    };
+    padding + (top_bar_height() - padding) / 2.0
+}
+
+/// Spindle: a side panel's pane: content on [`KEYLINE`], the title in line
+/// with the top bar.
+pub fn side_panel_frame(palette: &Palette) -> egui::Frame {
+    pane_frame(palette, true, true).inner_margin(egui::Margin {
+        left: PANE_INSET,
+        right: PANE_INSET,
+        top: 13,
+        bottom: 12,
+    })
+}
+
+/// Spindle: the title of a side panel. Connect, Lyrics and Listening
+/// activity take the same place and share it.
+pub fn panel_title(ui: &mut egui::Ui, palette: &Palette, title: &str) {
+    text(ui, title, bold(18.0), palette.text);
+}
 
 /// Spindle: the frame of one rounded pane. `left` and `right` say which
 /// sides keep a gap to the window edge (the gap between two panes is the
@@ -655,7 +768,7 @@ fn apply_to_style(style: &mut egui::Style, palette: &Palette) {
     visuals.selection.bg_fill = palette.accent.gamma_multiply(0.35);
     visuals.selection.stroke = Stroke::new(1.0, palette.accent);
     visuals.window_stroke = Stroke::new(1.0, palette.outline);
-    visuals.window_corner_radius = CornerRadius::same(RADIUS + 2);
+    visuals.window_corner_radius = CornerRadius::same(RADIUS_LARGE);
     visuals.menu_corner_radius = CornerRadius::same(RADIUS);
     visuals.window_shadow = egui::epaint::Shadow {
         offset: [0, 6],
@@ -709,7 +822,9 @@ fn apply_to_style(style: &mut egui::Style, palette: &Palette) {
         (TextStyle::Monospace, FontId::new(13.0, Monospace)),
     ]
     .into();
-    style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+    // Spindle: 8 down as well as across; at 6 every gap of the usual 4, 8,
+    // 12 or 16 fell between the steps of the grid (`space`).
+    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
     style.spacing.button_padding = Vec2::new(12.0, 6.0);
     style.spacing.interact_size = Vec2::new(40.0, 28.0);
     style.spacing.menu_margin = egui::Margin::same(6);

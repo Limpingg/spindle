@@ -299,7 +299,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, data: &Prerelease) {
         theme::bold(24.0),
         palette.text,
     );
-    ui.add_space(14.0);
+    ui.add_space(12.0);
     app.actions
         .push(Action::RequestPlayCounts(data.album.uri.clone()));
     let show_plays = ui.available_width() >= 640.0 && app.has_play_counts(&data.album.uri);
@@ -532,8 +532,8 @@ fn countdown(ui: &mut egui::Ui, parts: [i64; 4], locale: crate::i18n::Locale, co
     ]);
     Frame::new()
         .fill(Color32::from_black_alpha(105))
-        .corner_radius(6)
-        .inner_margin(Margin::symmetric(12, 12))
+        .corner_radius(theme::RADIUS)
+        .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;

@@ -635,7 +635,7 @@ pub fn actions_row(
             });
         }
     });
-    ui.add_space(14.0);
+    ui.add_space(12.0);
 }
 
 /// A page's **Refresh** menu item, which reloads it from Spotify. It reads
@@ -3191,7 +3191,7 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
     if let Some(period) = widgets::chips(ui, &palette, &options, app.home.top_period) {
         app.actions.push(Action::SetTopPeriod(period));
     }
-    ui.add_space(18.0);
+    ui.add_space(16.0);
 
     let tracks = match &app.home.top_songs {
         Loadable::Loaded(tracks) => tracks,

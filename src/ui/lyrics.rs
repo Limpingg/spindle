@@ -1,6 +1,6 @@
 //! The words of the playing track, in a side panel that follows the song.
 
-use egui::{Align, Color32, Frame, Layout, Margin, Rect, Sense, UiBuilder, pos2, vec2};
+use egui::{Align, Color32, Frame, Layout, Rect, Sense, UiBuilder, pos2, vec2};
 
 use crate::app::{App, NowPlaying};
 use crate::i18n::{gettext, pgettext};
@@ -383,9 +383,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .size_range(fit.range.clone())
         .show_separator_line(false)
         .frame(
-            theme::pane_frame(&palette, true, true)
-                .fill(lyrics_fill(&palette, tint))
-                .inner_margin(Margin::symmetric(16, 12)),
+            theme::side_panel_frame(&palette).fill(lyrics_fill(&palette, tint)),
         );
     let response = panel.show(ui, |ui| {
         let window_controls = super::window_controls_reservation(
@@ -396,12 +394,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         );
         ui.add_space(window_controls.lyrics_top);
         ui.horizontal(|ui| {
-            theme::text(
-                ui,
-                gettext(app.locale, "Lyrics"),
-                theme::bold(18.0),
-                palette.text,
-            );
+            theme::panel_title(ui, &palette, &gettext(app.locale, "Lyrics"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::icon_button(
                     ui,
@@ -445,7 +438,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         });
         // Spindle: which song these words belong to, under the heading.
         if let Some(now) = app.now_playing() {
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             let width = ui.available_width();
             let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 40.0), egui::Sense::hover());
             let cover = Rect::from_min_size(rect.min, egui::Vec2::splat(40.0));

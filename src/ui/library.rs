@@ -35,7 +35,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
         ),
     };
     theme::text(ui, title.as_ref(), theme::bold(28.0), palette.text);
-    ui.add_space(14.0);
+    ui.add_space(12.0);
     match page {
         Page::Albums => {
             let card_height = widgets::card_row_height(ui);

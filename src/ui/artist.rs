@@ -52,7 +52,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 .push(Action::RequestPlayCounts(artist.uri.clone()));
             // Popular.
             theme::section_title(ui, &palette, &gettext(locale, "Popular"));
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             match &page.top_tracks {
                 Loadable::Loaded(tracks) if !tracks.is_empty() => {
                     let uris: Arc<[String]> = tracks
@@ -159,7 +159,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
 
             // Discography.
             theme::section_title(ui, &palette, &gettext(locale, "Discography"));
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             let labels: Vec<_> = DiscographyFilter::ALL
                 .iter()
                 .map(|f| (*f, f.label(locale)))
@@ -174,7 +174,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                     filter,
                 });
             }
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             // Reserve the previous list's height while a new category loads.
             // Its cards disappear immediately so they always match the chip.
             let height_id = ui.make_persistent_id(("discography-height", id));

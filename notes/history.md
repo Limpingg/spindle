@@ -956,3 +956,44 @@ the uninstaller delete the `.old` files.
 
 The 0.1.x from-scratch Spindle lived in an earlier workspace that is gone.
 Nothing from it is used here.
+
+## One design system (1.19.2, 2026-12-28)
+
+Nick asked for an audit of margins, padding and borders, with The Design of
+Everyday Things and Don't Make Me Think as the guide. notes/design.md is the
+result to follow; this is what the audit found and changed. src/ui had 105
+gaps, paddings and corners off any scale, and 8 are left, all on purpose
+(`python3 scripts/design-check.py`).
+
+- egui's `item_spacing.y` went from 6 to 8. It is added after every widget, so
+  at 6 the usual gaps of 4, 8, 12 and 16 showed as 10, 14, 18 and 22. Gaps of 6,
+  10, 14, 18 and 22 in the code went down by 2, so those look as they did.
+- Content started at 22 points in the sidebar and player bar, 24 in the page
+  and 16 in the strips. All of it starts at 24 now (`theme::KEYLINE`), and the
+  sidebar's heading and the side panels' titles sit on the top bar's middle.
+- Card grids (Albums, Artists, Podcasts, search, an artist's page) started 12
+  points in from the title. `over_the_margin` lines covers up with it, and often
+  fits one more in a row.
+- Cards (`card_frame`), hairlines (`rule`) and settings fields were fixed greys
+  on every colored theme. They mix from the theme's own colors now; the plain
+  dark and light themes keep theirs. Light mode's cards lost their heavy edge.
+- Fields to type in are one shape (`input_frame`): square cornered with an edge.
+  Settings had pills like its buttons, dialogs had no edge at all.
+- Every "pick one of a few" in Settings is the segmented control: tray icon,
+  start with the computer, audio buffer, cache size, visualizer and proxy were
+  loose pills. The background picture's choice stays loose: it opens a picker.
+- Equalizer: each label sat left of its slider, so 170 could belong to either
+  neighbor. Labels are centred, and sliders and curve span the card.
+- Queue and search rows: 12 points from cover to text, was 6.
+- Keyboard shortcuts: a long line ran to the dialog's edge; it wraps now.
+- Reconnect notice and Change cover: the button shares the middle of what it is
+  for. The update window's Release notes is an outlined button, not grey text.
+- Sign in: field and button are one width, and the button is readable while it
+  waits for a Client ID.
+- Connect: every divider sits midway, and Refresh is as large as Close.
+
+Seen on screen in the demo on Linux: 25 screens, light, four colored themes and
+the narrowest window. Not seen on Nick's Mac or PC before the release.
+
+Left for Nick to decide, with previews: text sizes and icons (notes/design.md,
+last part).

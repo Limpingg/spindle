@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align, Layout, Margin, Rect, UiBuilder};
+use egui::{Align, Layout, Rect, UiBuilder};
 
 use crate::api::models::PlayableItem;
 use crate::app::App;
@@ -52,7 +52,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.queue_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(theme::pane_frame(&palette, true, true).inner_margin(Margin::symmetric(16, 12)));
+        .frame(theme::side_panel_frame(&palette));
     let response = panel.show(ui, |ui| {
         let window_controls = super::window_controls_reservation(
             ui.ctx(),
@@ -132,7 +132,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 sleep_button(app, ui);
             },
         );
-        ui.add_space(14.0);
+        ui.add_space(12.0);
         if let Some(tab) = picked_tab {
             app.actions.push(Action::SetQueueTab(tab));
         }
@@ -517,7 +517,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
                 }
             }
         });
-        ui.add_space(10.0);
+        ui.add_space(8.0);
     }
     if let Some(current) = current.as_ref() {
         ui.horizontal(|ui| {
@@ -867,7 +867,7 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
                 app.actions.push(Action::LoadMoreRecents);
             }
         });
-        ui.add_space(6.0);
+        ui.add_space(4.0);
     }
 
     let row_height = theme::COMPACT_ROW_HEIGHT;

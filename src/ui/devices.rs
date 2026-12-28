@@ -162,12 +162,13 @@ fn enable_playback_row(app: &mut App, ui: &mut egui::Ui) {
     if response.clicked() && !authorizing {
         app.actions.push(Action::EnablePlayback);
     }
+    // Midway to the next row, as the hairline above the sound output.
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
     ui.painter().hline(
-        rect.x_range(),
-        rect.bottom(),
+        line.x_range(),
+        line.center().y,
         egui::Stroke::new(1.0, palette.rule()),
     );
-    ui.add_space(4.0);
 }
 
 /// A receiver announced on the local network but not yet in the account.
@@ -592,7 +593,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.queue_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(theme::pane_frame(&palette, true, true).inner_margin(egui::Margin::symmetric(16, 12)));
+        .frame(theme::side_panel_frame(&palette));
     let response = panel.show(ui, |ui| {
         let window_controls =
             super::window_controls_reservation(ui.ctx(), true, false, ui.available_width());
@@ -601,7 +602,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         egui::Sides::new().shrink_left().show(
             ui,
             |ui| {
-                theme::text(ui, gettext(locale, "Connect"), theme::bold(18.0), palette.text);
+                theme::panel_title(ui, &palette, &gettext(locale, "Connect"));
             },
             |ui| {
                 close = theme::icon_button(
@@ -618,7 +619,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 } else if theme::icon_button(
                     ui,
                     Icon::Refresh,
-                    15.0,
+                    18.0,
                     palette.secondary,
                     palette.text,
                     &gettext(locale, "Refresh"),
@@ -681,7 +682,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             });
         // Spindle: the help links follow the list, under a hairline, rather
         // than waiting at the foot of an empty panel.
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         let line = ui.available_rect_before_wrap();
         // Spindle: dividers run the full content width, as the card does.
         ui.painter().hline(
@@ -743,20 +744,14 @@ fn current_card(
     // Spindle: the playing device's card is a neutral raised card with a
     // faint green edge; the green name and icon mark it, so the slider
     // inside keeps its usual contrast.
-    let card_fill = if palette.dark && palette.window != theme::Palette::dark().window {
-        // Spindle: a tinted theme's card is its own surface, not a cold
-        // grey slab on coloured panes.
-        palette.surface
-    } else if palette.dark {
-        egui::Color32::from_rgb(0x1f, 0x22, 0x27)
-    } else {
-        egui::Color32::WHITE
-    };
+    // Spindle: every card's fill, in the theme's own colours; the accent edge
+    // says this one is playing.
+    let card_fill = palette.card();
     egui::Frame::new()
         .fill(card_fill)
         .stroke(egui::Stroke::new(1.0, palette.accent.gamma_multiply(0.35)))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(12, 10))
+        .corner_radius(CornerRadius::same(theme::RADIUS))
+        .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             // Under this computer's name: where its sound goes now.
@@ -849,7 +844,7 @@ fn current_card(
                     .volume_preview
                     .map_or(now.volume_percent, |value| (value * 100.0).round() as u8);
                 ui.horizontal(|ui| {
-                    ui.add_space(3.0);
+                    ui.add_space(4.0);
                     let icon = match shown {
                         0 => Icon::VolumeX,
                         1..=33 => Icon::Volume,
@@ -857,7 +852,7 @@ fn current_card(
                         _ => Icon::Volume2,
                     };
                     theme::icon(ui, icon, 16.0, palette.secondary);
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                     let width = (ui.available_width() - 4.0).max(60.0);
                     match super::widgets::thin_slider(
                         ui,
@@ -880,7 +875,7 @@ fn current_card(
                     }
                 });
             }
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             jam_line(app, ui);
         });
     if open != app.settings.connect_outputs_open {

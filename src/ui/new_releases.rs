@@ -36,7 +36,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
         theme::regular(13.5),
         palette.secondary,
     );
-    ui.add_space(18.0);
+    ui.add_space(16.0);
 
     // A shelf that could not load leaves the page nothing to read.
     if let Loadable::Failed(error) = &app.home.new_releases

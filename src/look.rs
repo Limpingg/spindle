@@ -90,7 +90,7 @@ pub fn look(palette: &Palette) -> Look {
             metrics.menu.icon_gap = 10.0;
             metrics.menu.separator = 9.0;
             metrics.popover.radius = fastframe_ui::metrics::Corner::Points(f32::from(RADIUS));
-            metrics.dialog.radius = fastframe_ui::metrics::Corner::Points(f32::from(RADIUS + 2));
+            metrics.dialog.radius = fastframe_ui::metrics::Corner::Points(f32::from(crate::theme::RADIUS_LARGE));
             // Settings rows sit back to back with their text at the top, as
             // Spindle's did; the space between them is the caller's.
             metrics.settings.row_height = 0.0;

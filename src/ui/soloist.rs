@@ -108,7 +108,7 @@ pub fn onboarding(app: &mut App, ui: &mut egui::Ui) {
                         Frame::new()
                             .fill(palette.panel)
                             .stroke(Stroke::new(1.0, palette.outline))
-                            .corner_radius(CornerRadius::same(theme::RADIUS + 8))
+                            .corner_radius(CornerRadius::same(theme::RADIUS_SHEET))
                             .inner_margin(Margin::same(margin))
                             .shadow(egui::epaint::Shadow {
                                 offset: [0, 16],
@@ -123,7 +123,7 @@ pub fn onboarding(app: &mut App, ui: &mut egui::Ui) {
                                     card(app, ui);
                                 });
                             });
-                        ui.add_space(18.0);
+                        ui.add_space(16.0);
                         let locale = app.locale;
                         // Spindle: with Soloist forced, setup can still wait:
                         // browsing and playing on a phone or TV work without it.
@@ -138,7 +138,7 @@ pub fn onboarding(app: &mut App, ui: &mut egui::Ui) {
                             {
                                 app.actions.push(Action::LeaveSoloistSetup);
                             }
-                            ui.add_space(6.0);
+                            ui.add_space(4.0);
                         }
                         // A bad build's card offers the built-in player itself.
                         let offered =
@@ -170,7 +170,7 @@ fn card(app: &mut App, ui: &mut egui::Ui) {
     let stage = Stage::of(app, key_again);
     if let Some(step) = stage.step() {
         progress(app, ui, step);
-        ui.add_space(22.0);
+        ui.add_space(20.0);
     }
     match stage {
         Stage::Welcome => welcome(app, ui),
@@ -296,14 +296,13 @@ fn activity(ui: &mut egui::Ui, palette: &theme::Palette, label: &str) {
 
 /// The name to look for in Spotify's list, never ellipsized.
 fn device_name(ui: &mut egui::Ui, palette: &theme::Palette, name: &str) {
-    Frame::new()
-        .fill(palette.surface)
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(12, 9))
+    // A card: the name is there to read, not to change.
+    theme::card_frame(palette)
+        .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.spacing_mut().item_spacing.x = theme::space::M;
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
                 theme::paint_icon(ui, theme::Icon::Headphones, rect, 18.0, palette.accent);
                 wrapped(ui, name, theme::semibold(14.5), palette.text);
@@ -349,7 +348,7 @@ fn welcome(app: &mut App, ui: &mut egui::Ui) {
         theme::regular(12.5),
         palette.secondary,
     );
-    ui.add_space(6.0);
+    ui.add_space(4.0);
     guide_link(app, ui);
 }
 
@@ -407,10 +406,7 @@ fn key(app: &mut App, ui: &mut egui::Ui, failure: Option<Failure>) {
             },
         );
         super::login::step(ui, &palette, 2, &gettext(locale, "Paste it here."), |ui| {
-            let response = Frame::new()
-                .fill(palette.surface)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(12, 9))
+            let response = theme::input_frame(&palette)
                 .show(ui, |ui| {
                     super::widgets::text_edit(
                         ui,
@@ -447,7 +443,7 @@ fn key(app: &mut App, ui: &mut egui::Ui, failure: Option<Failure>) {
         });
     });
     app.soloist_key = typed;
-    ui.add_space(14.0);
+    ui.add_space(12.0);
     let clicked = ui
         .add_enabled_ui(valid, |ui| {
             super::login::step_button(ui, app, &gettext(locale, "Download Soloist"))
@@ -510,7 +506,7 @@ fn downloading(app: &mut App, ui: &mut egui::Ui, received: u64, total: u64) {
     });
     progress_bar(ui, &palette, fraction, label.as_deref().unwrap_or_default());
     if let Some(label) = label {
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         theme::text(ui, label, theme::regular(12.5), palette.secondary);
     }
 }
@@ -588,7 +584,7 @@ fn pairing(app: &mut App, ui: &mut egui::Ui, name: &str) {
             |ui| device_name(ui, &palette, name),
         );
     });
-    ui.add_space(14.0);
+    ui.add_space(12.0);
     activity(ui, &palette, &gettext(locale, "Waiting for Spotify…"));
     ui.add_space(12.0);
     let help_id = egui::Id::unique(HELP_OPEN);
@@ -606,7 +602,7 @@ fn pairing(app: &mut App, ui: &mut egui::Ui, name: &str) {
         ui.data_mut(|data| data.insert_temp(help_id, !open));
     }
     if open {
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         pairing_help(app, ui);
     }
 }
@@ -615,10 +611,8 @@ fn pairing(app: &mut App, ui: &mut egui::Ui, name: &str) {
 fn pairing_help(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
-    Frame::new()
-        .fill(palette.surface)
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::same(12))
+    theme::card_frame(&palette)
+        .inner_margin(Margin::same(16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
@@ -667,7 +661,7 @@ fn verifying(app: &mut App, ui: &mut egui::Ui, name: &str) {
     ui.add_space(16.0);
     activity(ui, &palette, &gettext(locale, "Verifying Soloist…"));
     if app.soloist_status_at.elapsed() >= SLOW {
-        ui.add_space(14.0);
+        ui.add_space(12.0);
         sentence_label(
             ui,
             &palette,
@@ -1026,7 +1020,7 @@ pub(super) fn settings(
         if clicked {
             app.actions.push(Action::OpenUrl(GUIDE_URL.into()));
         }
-        ui.add_space(10.0);
+        ui.add_space(8.0);
     }
 }
 

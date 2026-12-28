@@ -1,6 +1,6 @@
 //! Modal dialogs: playlist details, confirmations, shortcuts.
 
-use egui::{Align, CornerRadius, Frame, Layout, Margin};
+use egui::{Align, Frame, Layout};
 
 use crate::app::App;
 use crate::i18n::{Locale, gettext, ngettext};
@@ -66,7 +66,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     theme::text(ui, gettext(locale, "Register Spindle with Spotify"), theme::bold(20.0), palette.text);
                     ui.add_space(12.0);
                     ui.add(egui::Label::new(egui::RichText::new(gettext(locale, "You're on the shared sign-in Spindle used before. Spindle no longer offers it, and Spotify can stop accepting it at any time. Register Spindle so nothing stops your music. It takes about two minutes.")).font(theme::regular(14.0)).color(palette.secondary)).wrap());
-                    ui.add_space(10.0);
+                    ui.add_space(8.0);
                     ui.add_space(8.0);
                     buttons(ui, |ui| {
                         if theme::pill_button(ui, &palette, &gettext(locale, "Register Spindle"), true).clicked() {
@@ -217,18 +217,46 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .auto_shrink([false, true]),
                         egui::Vec2b::new(false, true),
                         |ui| {
+                            // Spindle: what the keys leave of the dialog's
+                            // width is the description's, and a long one
+                            // wraps there; it ran past the dialog's edge.
+                            let shortcuts = super::keys::shortcuts(locale);
+                            let keys_width = shortcuts
+                                .iter()
+                                .map(|(keys, _)| {
+                                    ui.painter()
+                                        .layout_no_wrap(
+                                            keys.to_string(),
+                                            theme::semibold(13.0),
+                                            palette.text,
+                                        )
+                                        .size()
+                                        .x
+                                })
+                                .fold(0.0, f32::max);
+                            let room = (ui.available_width() - keys_width - 24.0).max(120.0);
                             egui::Grid::new("shortcuts")
                                 .num_columns(2)
                                 .spacing([24.0, 8.0])
                                 .show(ui, |ui| {
-                                    for (keys, description) in super::keys::shortcuts(locale) {
-                                        cell(ui, &keys, theme::semibold(13.0), palette.text);
-                                        cell(
-                                            ui,
-                                            &description,
-                                            theme::regular(13.5),
-                                            palette.secondary,
-                                        );
+                                    for (keys, description) in shortcuts {
+                                        // Both from the top, so a key stays beside
+                                        // the first line of what it does.
+                                        ui.vertical(|ui| {
+                                            cell(ui, &keys, theme::semibold(13.0), palette.text);
+                                        });
+                                        ui.vertical(|ui| {
+                                            ui.set_max_width(room);
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(description.as_ref())
+                                                        .font(theme::regular(13.5))
+                                                        .color(palette.secondary),
+                                                )
+                                                .wrap()
+                                                .selectable(false),
+                                            );
+                                        });
                                         ui.end_row();
                                     }
                                 });
@@ -360,10 +388,7 @@ fn text_field(
     hint: &str,
     focus: bool,
 ) -> egui::Response {
-    let response = Frame::new()
-        .fill(palette.surface)
-        .corner_radius(CornerRadius::same(6))
-        .inner_margin(Margin::symmetric(12, 8))
+    let response = theme::input_frame(palette)
         .show(ui, |ui| {
             super::widgets::text_edit(
                 ui,
@@ -417,7 +442,7 @@ fn create_playlist(app: &mut App, ui: &mut egui::Ui) {
         &gettext(locale, "My playlist"),
         true,
     );
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     ui.horizontal(|ui| {
         super::widgets::switch(ui, &palette, &gettext(locale, "Public playlist"), public);
         theme::text(
@@ -428,7 +453,7 @@ fn create_playlist(app: &mut App, ui: &mut egui::Ui) {
         );
     });
     if !add_uris.is_empty() {
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         let count = add_uris.len();
         theme::text(
             ui,
@@ -555,6 +580,8 @@ fn edit_playlist(app: &mut App, ui: &mut egui::Ui) {
         .max_height((ui.ctx().content_rect().height() - 210.0).max(100.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
+                // Spindle: the cover's distance from its button, as from text.
+                ui.spacing_mut().item_spacing.x = theme::space::M;
                 if let Some(selected) = &cover.selection {
                     ui.ctx()
                         .include_bytes(selected.uri.clone(), selected.jpeg.clone());
@@ -573,6 +600,12 @@ fn edit_playlist(app: &mut App, ui: &mut egui::Ui) {
                     );
                 }
                 ui.vertical(|ui| {
+                    // Spindle: a button alone sits on the cover's middle; two
+                    // fill its height.
+                    let pictured = cover.selection.is_some() || existing_image.is_some();
+                    if pictured && cover.selection.is_none() {
+                        ui.add_space((72.0 - 34.0) / 2.0);
+                    }
                     if cover.request.is_some() || cover.uploading.is_some() {
                         theme::spinner(ui, 18.0, palette.accent);
                         theme::text(
@@ -608,7 +641,7 @@ fn edit_playlist(app: &mut App, ui: &mut egui::Ui) {
             if let Some(error) = &cover.error {
                 ui.add(egui::Label::new(egui::RichText::new(error).color(palette.text)).wrap());
             }
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             theme::text(
                 ui,
                 gettext(locale, "Name"),
@@ -624,17 +657,14 @@ fn edit_playlist(app: &mut App, ui: &mut egui::Ui) {
                 &gettext(locale, "Playlist name"),
                 true,
             );
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             theme::text(
                 ui,
                 gettext(locale, "Description"),
                 theme::medium(13.0),
                 palette.secondary,
             );
-            Frame::new()
-                .fill(palette.surface)
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin::symmetric(12, 8))
+            theme::input_frame(&palette)
                 .show(ui, |ui| {
                     super::widgets::text_edit(
                         ui,
@@ -651,7 +681,7 @@ fn edit_playlist(app: &mut App, ui: &mut egui::Ui) {
                             .desired_width(f32::INFINITY),
                     );
                 });
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
                 // Unknown shows as off; only a change of the switch is sent, so
                 // a playlist nothing has described keeps whatever it was.

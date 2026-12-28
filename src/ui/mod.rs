@@ -572,14 +572,14 @@ fn banner(
             top: 0,
             bottom: 8,
         })
-        .fill(palette.surface)
-        .stroke(Stroke::new(1.0, palette.outline))
+        .fill(palette.card())
+        .stroke(Stroke::new(1.0, palette.rule()))
         .corner_radius(CornerRadius::same(theme::RADIUS))
         .inner_margin(Margin {
             left: 16,
-            right: 6,
+            right: 8,
             top: 12,
-            bottom: 12,
+            bottom: 16,
         })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -621,7 +621,7 @@ fn banner(
                         .wrap(),
                     );
                     if !buttons.is_empty() {
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
                             for (index, (label, action)) in buttons.into_iter().enumerate() {
                                 if theme::pill_button(ui, &palette, &label, index == 0).clicked() {
@@ -900,7 +900,7 @@ fn toasts(app: &mut App, ctx: &egui::Context, bottom_offset: f32) {
                     .fill(palette.overlay)
                     .stroke(Stroke::new(1.0, palette.outline))
                     .corner_radius(CornerRadius::same(theme::RADIUS))
-                    .inner_margin(Margin::symmetric(14, 10))
+                    .inner_margin(Margin::symmetric(16, 12))
                     .shadow(egui::epaint::Shadow {
                         offset: [0, 4],
                         blur: 16,

@@ -268,7 +268,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 state.selected = 0;
                 state.scroll = true;
             }
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             let scroll = std::mem::replace(&mut state.scroll, false);
             let mut clicked = None;
             let mut hovered = None;
@@ -412,8 +412,8 @@ fn field(
     let text_color = palette.text;
     let response = egui::Frame::new()
         .fill(palette.surface)
-        .corner_radius(egui::CornerRadius::same(6))
-        .inner_margin(egui::Margin::symmetric(10, 6))
+        .corner_radius(egui::CornerRadius::same(16))
+        .inner_margin(egui::Margin::symmetric(12, 6))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 theme::icon(ui, Icon::Search, 15.0, palette.secondary);

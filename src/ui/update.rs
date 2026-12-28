@@ -23,7 +23,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let frame = Frame::new()
         .fill(palette.overlay)
         .stroke(Stroke::new(1.0, palette.outline))
-        .corner_radius(CornerRadius::same(theme::RADIUS + 4))
+        .corner_radius(CornerRadius::same(theme::RADIUS_LARGE))
         .inner_margin(Margin::same(24))
         .shadow(egui::epaint::Shadow {
             offset: [0, 10],
@@ -86,7 +86,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                                 .fill(palette.accent)
                                 .desired_height(6.0),
                         );
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
                         theme::text(
                             ui,
                             // Translators: {received} and {total} are sizes in megabytes, such as 12.5.
@@ -110,7 +110,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         theme::semibold(14.0),
                         palette.text,
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
                     ui.add(
                         egui::Label::new(
                             RichText::new(gettext(
@@ -123,7 +123,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                         .wrap(),
                     );
                     if app.update_offer() == Some(crate::updates::Offer::Automatic) {
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
                         ui.add(
                             egui::Label::new(
                                 RichText::new(gettext(
@@ -227,13 +227,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     {
                         app.actions.push(action);
                     }
-                    ui.add_space(8.0);
-                    ui.add(egui::Hyperlink::from_label_and_url(
-                        RichText::new(release_link)
-                            .font(theme::medium(13.0))
-                            .color(palette.secondary),
-                        &release_url,
-                    ));
+                    // Spindle: the outlined second button every dialog has;
+                    // as plain grey text it did not read as one.
+                    if theme::pill_button(ui, &palette, &release_link, false).clicked() {
+                        app.actions.push(Action::OpenUrl(release_url));
+                    }
                 });
             });
         });

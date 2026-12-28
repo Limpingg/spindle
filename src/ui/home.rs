@@ -39,7 +39,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
         return;
     }
-    ui.add_space(6.0);
+    ui.add_space(4.0);
     let greeting = crate::util::greeting(app.locale);
     theme::text(ui, greeting.as_ref(), theme::bold(30.0), palette.text);
     ui.add_space(12.0);
@@ -86,53 +86,60 @@ fn reconnect_notice(app: &mut App, ui: &mut egui::Ui) {
             | crate::backend::LocalPlayback::Connecting
             | crate::backend::LocalPlayback::WaitingForNetwork
     );
-    egui::Frame::new()
-        .fill(palette.surface)
-        .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(16, 12))
+    theme::card_frame(&palette)
+        .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let button = 132.0;
-                ui.allocate_ui(
-                    egui::vec2((ui.available_width() - button).max(120.0), 0.0),
+            // The button first, at the right, so the words know what is left;
+            // both sit on the card's middle.
+            let words = egui::RichText::new(if waiting {
+                gettext(app.locale, "Approve Spindle in your browser.")
+            } else {
+                gettext(app.locale, "Spotify ended this computer's fast connection. Songs still play, but Home, playlists and search are slower until you reconnect.")
+            })
+            .font(theme::regular(13.0))
+            .color(palette.secondary);
+            // As tall as the words were a frame ago, two lines to begin with.
+            let id = egui::Id::unique("reconnect-notice-height");
+            let height = ui.data(|data| data.get_temp(id)).unwrap_or(54.0);
+            let mut words_height = height;
+            egui::Sides::new()
+                .height(height)
+                .shrink_left()
+                .spacing(theme::space::XL)
+                .show(
+                    ui,
                     |ui| {
-                        ui.vertical(|ui| {
+                        let block = ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = theme::space::XS;
                             theme::text(
                                 ui,
                                 gettext(app.locale, "Reconnect Spotify"),
                                 theme::semibold(14.0),
                                 palette.text,
                             );
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(if waiting {
-                                        gettext(app.locale, "Approve Spindle in your browser.")
-                                    } else {
-                                        gettext(app.locale, "Spotify ended this computer's fast connection. Songs still play, but Home, playlists and search are slower until you reconnect.")
-                                    })
-                                    .font(theme::regular(13.0))
-                                    .color(palette.secondary),
-                                )
-                                .wrap(),
-                            );
+                            ui.add(egui::Label::new(words).wrap());
                         });
+                        words_height = block.response.rect.height();
+                    },
+                    |ui| {
+                        if waiting {
+                            theme::spinner(ui, 18.0, palette.accent);
+                        } else if theme::pill_button(
+                            ui,
+                            &palette,
+                            &gettext(app.locale, "Reconnect"),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(crate::model::Action::EnablePlayback);
+                        }
                     },
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if waiting {
-                        theme::spinner(ui, 18.0, palette.accent);
-                    } else if theme::pill_button(
-                        ui,
-                        &palette,
-                        &gettext(app.locale, "Reconnect"),
-                        true,
-                    )
-                    .clicked()
-                    {
-                        app.actions.push(crate::model::Action::EnablePlayback);
-                    }
-                });
-            });
+            if (words_height - height).abs() > 0.5 {
+                ui.data_mut(|data| data.insert_temp(id, words_height));
+                ui.ctx().request_repaint();
+            }
         });
 }
 

@@ -422,7 +422,7 @@ fn sort_menu(app: &mut App, ui: &mut egui::Ui, shelf: Filter, selected: LibraryS
         )
         .wrap()
         .frame_when_inactive(false)
-        .corner_radius(12)
+        .corner_radius(theme::RADIUS_ROW)
         .min_size(vec2(0.0, 28.0)),
     );
     fastframe_ui::Menu::new().show(&response, |ui| {
@@ -596,9 +596,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.sidebar_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
+        // Spindle: a row's fill starts 8 in, and its cover 8 further, on the
+        // line all content starts on (`theme::KEYLINE`).
         .frame(theme::pane_frame(&palette, true, false).inner_margin(Margin {
-            left: 6,
-            right: 6,
+            left: 8,
+            right: 8,
             top,
             bottom: if expanded_art { 0 } else { 8 },
         }));
@@ -1126,7 +1128,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
         .data(|data| data.get_temp::<bool>(egui::Id::new(super::topbar::TOP_BAR_HOME_SHOWN)))
         .unwrap_or(true);
     if top_bar_has_home {
-        ui.add_space(6.0);
+        // Spindle: the heading's row (28 high, under the pane's 12) sits on
+        // the top bar's middle.
+        ui.add_space((theme::head_center() - 12.0 - 14.0).max(0.0));
     } else {
         ui.add_space(4.0);
         if nav_row(
@@ -1151,13 +1155,13 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
         {
             app.actions.push(Action::FocusSearch);
         }
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         ui.painter().hline(
             ui.max_rect().x_range().shrink(4.0),
             ui.cursor().top(),
             egui::Stroke::new(1.0, palette.outline),
         );
-        ui.add_space(10.0);
+        ui.add_space(8.0);
     }
 
     let filter_id = egui::Id::unique("sidebar-filter");
@@ -1172,7 +1176,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     let mut focus_search = false;
 
     ui.horizontal(|ui| {
-        ui.add_space(6.0);
+        // Spindle: the icon has two clear points at its left; its lines, not
+        // its box, start where the chips and covers do.
+        ui.add_space(LIBRARY_ITEM_PADDING - 2.0);
         theme::icon(ui, Icon::Library, 22.0, palette.secondary);
         ui.add_space(2.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1284,7 +1290,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             });
         });
     });
-    ui.add_space(6.0);
+    ui.add_space(4.0);
 
     // Spindle: one row that scrolls sideways when the sidebar is narrow,
     // instead of wrapping a lone chip onto a second line.
@@ -1315,9 +1321,12 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
         }
     });
     let sort = selected_sort(app, filter);
-    ui.add_space(6.0);
+    ui.add_space(4.0);
     chip_row(ui, "library-sort", 0.0, |ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        // Spindle: with the arrow under the chips' edge (4 here, 4 clear
+        // points in the icon).
+        ui.spacing_mut().button_padding.x = 4.0;
         sort_menu(app, ui, filter, sort);
     });
     ui.data_mut(|data| {
@@ -1339,7 +1348,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             response.request_focus();
         }
     }
-    ui.add_space(6.0);
+    ui.add_space(4.0);
 
     // Make sure the selected shelf is loading.
     match filter {

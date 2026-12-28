@@ -209,9 +209,9 @@ pub fn queue_header(app: &mut App, ui: &mut egui::Ui) -> bool {
         {
             app.jam_people_open = false;
         }
-        ui.add_space(14.0);
+        ui.add_space(12.0);
         theme::text(ui, gettext(locale, "In this Jam"), theme::bold(22.0), palette.text);
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         egui::Sides::new().shrink_left().show(
             ui,
             |ui| {
@@ -233,11 +233,11 @@ pub fn queue_header(app: &mut App, ui: &mut egui::Ui) -> bool {
                 }
             },
         );
-        ui.add_space(14.0);
+        ui.add_space(12.0);
         for (index, name) in people.iter().enumerate() {
             ui.horizontal(|ui| {
                 avatar(ui, &palette, name, 40.0);
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 ui.vertical(|ui| {
                     theme::text(ui, name, theme::semibold(14.0), palette.text);
                     if index == 0 {
@@ -245,7 +245,7 @@ pub fn queue_header(app: &mut App, ui: &mut egui::Ui) -> bool {
                     }
                 });
             });
-            ui.add_space(10.0);
+            ui.add_space(8.0);
         }
         ui.add_space(8.0);
         ui.add(
@@ -297,10 +297,8 @@ pub fn queue_header(app: &mut App, ui: &mut egui::Ui) -> bool {
     });
     ui.add_space(12.0);
     if !app.jam_invite_closed {
-        egui::Frame::new()
-            .fill(palette.surface)
-            .corner_radius(egui::CornerRadius::same(8))
-            .inner_margin(egui::Margin::same(14))
+        theme::card_frame(&palette)
+            .inner_margin(egui::Margin::same(16))
             .show(ui, |ui| {
                 egui::Sides::new().shrink_left().show(
                     ui,
@@ -339,7 +337,7 @@ pub fn queue_header(app: &mut App, ui: &mut egui::Ui) -> bool {
                     )
                     .wrap(),
                 );
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let qr = 110.0;
                     let room = (ui.available_width() - qr - 12.0).max(0.0);

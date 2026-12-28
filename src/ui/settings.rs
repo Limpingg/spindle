@@ -1,6 +1,6 @@
 //! The Settings page.
 
-use egui::{Align, CornerRadius, Frame, Layout, Margin, Stroke, Vec2, vec2};
+use egui::{Align, CornerRadius, Frame, Layout, Margin, Vec2, vec2};
 
 use crate::api::models::pick_image;
 use crate::app::App;
@@ -357,9 +357,9 @@ fn skin_part(
             .rect_filled(bar, CornerRadius::same(2), palette.accent);
         theme::text(ui, title, theme::bold(18.0), palette.text);
     });
-    ui.add_space(6.0);
+    ui.add_space(4.0);
     add_contents(ui);
-    ui.add_space(14.0);
+    ui.add_space(12.0);
 }
 
 fn section(
@@ -368,32 +368,17 @@ fn section(
     title: &str,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
-    ui.add_space(10.0);
+    ui.add_space(8.0);
     theme::text(ui, title, theme::bold(18.0), palette.text);
     ui.add_space(12.0);
-    Frame::new()
-        .fill(if palette.dark {
-            egui::Color32::from_rgb(0x17, 0x1a, 0x1f)
-        } else {
-            palette.surface
-        })
-        // Spindle: a quiet edge; the fill already sets the card apart.
-        .stroke(Stroke::new(
-            1.0,
-            if palette.dark {
-                egui::Color32::from_rgb(0x2e, 0x34, 0x3d)
-            } else {
-                palette.outline
-            },
-        ))
-        .corner_radius(CornerRadius::same(theme::RADIUS + 2))
-        // Every row leaves 10 points below itself for the next one, so the
+    theme::card_frame(palette)
+        // Every row leaves 8 points below itself for the next one, so the
         // bottom margin is that much less than the top one (#1037).
         .inner_margin(Margin {
-            left: 20,
-            right: 20,
+            left: 16,
+            right: 16,
             top: 16,
-            bottom: 6,
+            bottom: 8,
         })
         .show(ui, |ui| {
             // Spindle: a readable column; labels and controls stay near.
@@ -487,7 +472,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         palette.text,
     );
     // Spindle: the title, the search and the first section on one rhythm.
-    ui.add_space(14.0);
+    ui.add_space(12.0);
     #[cfg(feature = "demo")]
     if let Some(filter) = app.winamp.demo_settings_filter.take() {
         ui.data_mut(|data| data.insert_temp(egui::Id::unique(SETTINGS_FILTER_ID), filter));
@@ -506,7 +491,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     );
     let needle = filter.trim().to_lowercase();
     ui.data_mut(|data| data.insert_temp(egui::Id::unique(SETTINGS_FILTER_ID), filter));
-    ui.add_space(14.0);
+    ui.add_space(12.0);
     let dirty_id = egui::Id::unique(PLAYBACK_DIRTY_ID);
     let mut playback_dirty = ui
         .data(|data| data.get_temp::<bool>(dirty_id))
@@ -638,7 +623,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         }
                     });
                 });
-                ui.add_space(10.0);
+                ui.add_space(8.0);
             }
             // What is typed stays a draft while it is empty: clearing the
             // field must not forget the app the session signs in with.
@@ -1118,10 +1103,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     choices_width,
                     |ui| {
                         let mut choose = |ui: &mut egui::Ui, icon: TrayIcon, label: &str| {
-                            if theme::soft_button(
+                            if theme::segment_button(
                                 ui,
                                 &palette,
-                                None,
                                 label,
                                 app.settings.tray_icon == icon,
                             )
@@ -1134,8 +1118,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         };
                         if ui.available_width() >= choices_width {
                             // Laid right to left, so the last choice goes first.
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = choice_gap;
+                            // Spindle: every "pick one" in Settings is the same
+                            // control, as Audio quality.
+                            theme::segmented(ui, &palette, |ui| {
                                 for (icon, label) in choices.iter().rev() {
                                     choose(ui, *icon, label);
                                 }
@@ -1177,12 +1162,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
             #[cfg(windows)]
             filtered_row(ui, &palette, &needle, &playback, &playback_rows[7], |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
+                theme::segmented(ui, &palette, |ui| {
                     let current = app.settings.audio_buffer_ms;
-                    for ms in [50u32, 100, 200] {
+                    // Spindle: laid right to left, so the most goes first.
+                    for ms in [200u32, 100, 50] {
                         let label = format!("{ms} ms");
-                        if theme::soft_button(ui, &palette, None, &label, current == ms).clicked()
+                        if theme::segment_button(ui, &palette, &label, current == ms).clicked()
                             && current != ms
                         {
                             app.settings.audio_buffer_ms = ms;
@@ -1249,23 +1234,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         playback_dirty = true;
                     }
                     if app.settings.audio_cache {
-                        ui.add_space(6.0);
-                        for (mb, label) in [(4096u64, "4 GB"), (1024, "1 GB"), (512, "512 MB")] {
-                            if theme::soft_button(
-                                ui,
-                                &palette,
-                                None,
-                                label,
-                                app.settings.audio_cache_mb == mb,
-                            )
-                            .clicked()
-                                && app.settings.audio_cache_mb != mb
+                        ui.add_space(4.0);
+                        theme::segmented(ui, &palette, |ui| {
+                            for (mb, label) in [(4096u64, "4 GB"), (1024, "1 GB"), (512, "512 MB")]
                             {
-                                app.settings.audio_cache_mb = mb;
-                                changed = true;
-                                playback_dirty = true;
+                                if theme::segment_button(
+                                    ui,
+                                    &palette,
+                                    label,
+                                    app.settings.audio_cache_mb == mb,
+                                )
+                                .clicked()
+                                    && app.settings.audio_cache_mb != mb
+                                {
+                                    app.settings.audio_cache_mb = mb;
+                                    changed = true;
+                                    playback_dirty = true;
+                                }
                             }
-                        }
+                        });
                     }
                 });
             });
@@ -1839,10 +1826,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     choices_width,
                     |ui| {
                         let mut choose = |ui: &mut egui::Ui, mode: PlayerBarVis, label: &str| {
-                            if theme::soft_button(
+                            if theme::segment_button(
                                 ui,
                                 &palette,
-                                None,
                                 label,
                                 app.settings.player_bar_vis == mode,
                             )
@@ -1855,8 +1841,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         };
                         if ui.available_width() >= choices_width {
                             // Laid right to left, so the last choice goes first.
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = choice_gap;
+                            theme::segmented(ui, &palette, |ui| {
                                 for (mode, label) in choices.iter().rev() {
                                     choose(ui, *mode, label);
                                 }
@@ -2041,13 +2026,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         );
         // The row's control slot is right-to-left and too narrow for four
         // choices; they sit on this line so they read Off, System, HTTP, SOCKS5.
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+        theme::segmented(ui, &palette, |ui| {
             for choice in ProxyMode::ALL {
-                if theme::soft_button(
+                if theme::segment_button(
                     ui,
                     &palette,
-                    None,
                     &choice.label(locale),
                     app.settings.proxy_mode == choice,
                 )
@@ -2066,7 +2049,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         });
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         if app.settings.proxy_mode.is_manual() {
             if widgets::proxy_manual_form(
                 ui,
@@ -2081,9 +2064,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 app.actions.push(Action::ProxyEdited);
                 proxy_dirty = true;
             }
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             widgets::proxy_scope_note(ui, &palette, app.locale, app.settings.proxy_mode);
-            ui.add_space(10.0);
+            ui.add_space(8.0);
         }
         if app.settings.proxy_mode.is_manual() {
             ui.horizontal(|ui| {
@@ -2240,7 +2223,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             "Classic .wsz skins. Find more at the Winamp Skin Museum.",
                         ),
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         if theme::soft_button(
                             ui,
@@ -2255,7 +2238,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 .push(Action::OpenUrl("https://skins.webamp.org/".into()));
                         }
                     });
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
                     let kept: Vec<usize> = (0..choices.len())
                         .filter(|index| choices[*index].kind == SkinKind::Winamp)
                         .collect();
@@ -2293,7 +2276,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             "Windows Media Player .wmz skins. Find more in the Internet Archive's collection.",
                         ),
                     );
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
                     if theme::soft_button(
                         ui,
                         &palette,
@@ -2310,7 +2293,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     let kept: Vec<usize> = (0..choices.len())
                         .filter(|index| choices[*index].kind == SkinKind::WindowsMediaPlayer)
                         .collect();
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
                     // What comes with the app is not an installed skin.
                     if kept
                         .iter()
@@ -2550,7 +2533,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         app.actions.push(Action::OpenMilkdropFolder);
                     }
                 });
-                ui.add_space(10.0);
+                ui.add_space(8.0);
             }
             filtered_row(ui, &palette, &needle, "MilkDrop", &milkdrop_rows[2], |ui| {
                 let mut seconds = app.settings.milkdrop_seconds.clamp(2, 300);
@@ -2682,11 +2665,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     ui,
                     current_user.map(|index| user_presets[index].name.as_str()),
                 );
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 eq_curve(ui, &palette, &crate::app::eq_settings(&app.settings));
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 14.0;
+                    // Spindle: the sliders spread over the curve above them.
+                    let bands = crate::eq::BANDS.len() as f32;
+                    ui.spacing_mut().item_spacing.x =
+                        ((ui.available_width() - 30.0 * (bands + 1.0)) / bands).clamp(8.0, 56.0);
                     let on = app.settings.eq_on;
                     let mut preamp = app.settings.eq_preamp_db;
                     if eq_slider(
@@ -2943,12 +2929,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     app.actions.push(Action::OpenUrl(FASTFRAME_URL.to_owned()));
                 }
             });
-            ui.add_space(14.0);
+            ui.add_space(12.0);
             if widgets::credit(ui, &palette, locale) {
                 app.actions
                     .push(Action::OpenUrl(widgets::AUTHOR_URL.to_owned()));
             }
-            ui.add_space(6.0);
+            ui.add_space(4.0);
             theme::text(
                 ui,
                 "Spindle is a fork of Spotifast by Carmine Paolino, used under the MIT License. Not affiliated with Spotify AB.",
@@ -3058,7 +3044,7 @@ fn start_with_computer_row(
     filtered_row_sized(ui, palette, needle, section, row, width, |ui| {
         let mut choose =
             |ui: &mut egui::Ui, start: Option<fastframe_autostart::Start>, label: &str| {
-                if theme::soft_button(ui, palette, None, label, current == start).clicked()
+                if theme::segment_button(ui, palette, label, current == start).clicked()
                     && current != start
                 {
                     app.actions.push(Action::SetStartWithComputer(start));
@@ -3066,8 +3052,7 @@ fn start_with_computer_row(
             };
         if ui.available_width() >= width {
             // Laid right to left, so the last choice goes first.
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
+            theme::segmented(ui, palette, |ui| {
                 for (start, label) in choices.iter().rev() {
                     choose(ui, *start, label);
                 }
@@ -3236,7 +3221,16 @@ fn eq_slider(ui: &mut egui::Ui, palette: &Palette, label: &str, value: &mut f32,
                 );
             }
         }
-        theme::text(ui, label, theme::regular(11.5), palette.secondary);
+        // Spindle: centred under its own slider. Set from the left edge it sat
+        // between two, and "170" could belong to either.
+        let (below, _) = ui.allocate_exact_size(vec2(30.0, 16.0), egui::Sense::hover());
+        ui.painter().text(
+            below.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            theme::regular(11.5),
+            palette.secondary,
+        );
         changed
     })
     .inner
@@ -3246,7 +3240,8 @@ fn eq_slider(ui: &mut egui::Ui, palette: &Palette, label: &str, value: &mut f32,
 /// it: the shape says what a row of numbers cannot.
 fn eq_curve(ui: &mut egui::Ui, palette: &Palette, settings: &crate::eq::EqSettings) {
     use egui::{Shape, Stroke, pos2, vec2};
-    let width = ui.available_width().min(720.0);
+    // Spindle: as wide as the card, like everything else in it.
+    let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 120.0), egui::Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, theme::RADIUS as f32, palette.surface);
@@ -3289,27 +3284,16 @@ fn eq_curve(ui: &mut egui::Ui, palette: &Palette, settings: &crate::eq::EqSettin
     }
 }
 
-/// Spindle: an input's edge, 3:1 against its card so it reads as a field.
-/// Spindle: text fields are filled rectangles with the settings search's
-/// corners, so they never read as the pill buttons beside them.
+/// Spindle: a field in a settings row: `theme::input_frame` as every other
+/// box to type in, a row's height. Square cornered, so it never reads as the
+/// pill buttons beside it; light themes fill it white, as paper on the card.
 fn field_frame(palette: &Palette) -> Frame {
-    let fill = if palette.dark {
-        egui::Color32::from_rgb(0x24, 0x28, 0x2e)
+    let frame = theme::input_frame(palette).inner_margin(Margin::symmetric(12, 0));
+    if palette.dark {
+        frame.fill(palette.surface_hover)
     } else {
-        egui::Color32::WHITE
-    };
-    let edge = if palette.dark {
-        egui::Color32::from_rgb(0x34, 0x39, 0x41)
-    } else {
-        palette.outline
-    };
-    Frame::new()
-        .fill(fill)
-        // Spindle: a pill like every search field, told apart from the
-        // outlined pill buttons by its fill.
-        .corner_radius(CornerRadius::same(16))
-        .stroke(egui::Stroke::new(1.0, edge))
-        .inner_margin(Margin::symmetric(14, 0))
+        frame.fill(egui::Color32::WHITE)
+    }
 }
 
 #[cfg(test)]

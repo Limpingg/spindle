@@ -58,6 +58,11 @@ Settled with Nick, ask before changing
 - The sign-in with fewer steps (a built in Client ID) was dropped.
 - Turning on `soloist-native-audio` in releases was never built with zig.
 
+Design
+- notes/design.md says which gap, corner, edge and control to use and why;
+  the numbers are in src/theme.rs. Read it before adding or moving anything
+  on screen, and run `python3 scripts/design-check.py` after.
+
 Tests
 - `cargo +1.98.0 test --no-default-features --lib --bins --tests`.
   examples/ still name the `spotifast` crate and do not build.
@@ -248,6 +253,7 @@ notes/history.md`) and read the matching section before changing that area:
 - Fewer requests at start, playback login renewal (1.0.18, 2026-12-23)
 - Reconnect notice, New releases kept on disk (1.0.19, 2026-12-23)
 - Edit details from the page (1.0.10, 2026-12-11)
+- One design system (1.19.2, 2026-12-28)
 - Spotifast 0.19.0 (Spindle 1.19.1, 2026-12-27)
 - Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)
 - Spotifast 0.15 to 0.17.2 (Spindle 0.17.201, 2026-11-25)

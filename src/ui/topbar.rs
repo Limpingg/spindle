@@ -673,7 +673,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         // a row of its own each would put a control's height
                         // between them (#1038).
                         ui.horizontal(|ui| {
-                            ui.add_space(10.0);
+                            ui.add_space(8.0);
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 theme::text(ui, &name, theme::semibold(14.0), palette.text);
