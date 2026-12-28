@@ -490,7 +490,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         widgets::empty_state(
             ui,
             &palette,
-            Icon::Mic,
+            Icon::MicVocal,
             &gettext(app.locale, "Nothing playing"),
             &gettext(app.locale, "Play a song to see its lyrics."),
         );
@@ -547,7 +547,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
             widgets::empty_state(
                 ui,
                 &palette,
-                Icon::Mic,
+                Icon::MicVocal,
                 &gettext(app.locale, "No lyrics"),
                 &gettext(app.locale, "No lyrics found for this track."),
             );
@@ -1392,7 +1392,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
         widgets::empty_state(
             ui,
             &palette,
-            Icon::Mic,
+            Icon::MicVocal,
             &gettext(app.locale, "Nothing playing"),
             &gettext(app.locale, "Play a song to see its lyrics."),
         );
@@ -1423,7 +1423,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
             widgets::empty_state(
                 ui,
                 &palette,
-                Icon::Mic,
+                Icon::MicVocal,
                 &gettext(app.locale, "No lyrics"),
                 &gettext(app.locale, "No lyrics found for this track."),
             );
@@ -1524,7 +1524,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 // size's letters scaled, never a size of its own.
                 let (drawn, scale) = drawn_from(grown);
                 let wrap = ui.available_width() / SUNG_LINE_GROWTH * drawn;
-                let font = theme::bold(size * drawn);
+                let font = theme::bold_exact(size * drawn);
                 // A timed line with no words is the band playing on.
                 let text = if line.text.is_empty() && lyrics.synced {
                     "\u{266a}"

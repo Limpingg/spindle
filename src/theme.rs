@@ -460,7 +460,7 @@ pub fn side_panel_frame(palette: &Palette) -> egui::Frame {
 /// Spindle: the title of a side panel. Connect, Lyrics and Listening
 /// activity take the same place and share it.
 pub fn panel_title(ui: &mut egui::Ui, palette: &Palette, title: &str) {
-    text(ui, title, bold(18.0), palette.text);
+    text(ui, title, bold(16.0), palette.text);
 }
 
 /// Spindle: the frame of one rounded pane. `left` and `right` say which
@@ -605,7 +605,47 @@ pub fn preset_bolder(on: bool) {
     BOLDER.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Spindle's text sizes, one per job (notes/design.md): 10 a badge, 12 what
+/// comes second, 13 controls and settings, 14 what you read, 16 the title of
+/// a pane, 20 of a section or dialog, 28 of a page. Above that only the name
+/// at the head of a playlist, album or artist, which shrinks to fit.
+///
+/// Rounded here rather than at each of the 150 places that name a size:
+/// those are mostly Spotifast's lines, every changed one can conflict at a
+/// merge, and whatever it adds next lands on the scale by itself.
+pub fn text_size(size: f32) -> f32 {
+    match size {
+        size if size < 11.0 => 10.0,
+        size if size < 13.0 => 12.0,
+        size if size < 14.0 => 13.0,
+        size if size < 15.0 => 14.0,
+        size if size <= 16.0 => 16.0,
+        size if size <= 22.0 => 20.0,
+        size if size <= 30.0 => 28.0,
+        size => size,
+    }
+}
+
+/// Spindle's icon sizes: 16 beside text, in a row or in a menu, and 20 for a
+/// button on its own. Under 13 is a mark inside a badge, and past 22 a page's
+/// play row or an empty page's picture; those keep their size.
+pub fn icon_size(size: f32) -> f32 {
+    match size {
+        size if size < 13.0 => size,
+        size if size < 17.0 => 16.0,
+        size if size <= 22.0 => 20.0,
+        size => size,
+    }
+}
+
+/// [`bold`] off the scale, for letters measured to fit or growing as they
+/// are sung.
+pub fn bold_exact(size: f32) -> egui::FontId {
+    fastframe_fonts::Weight::Bold.font_id(size)
+}
+
 pub fn regular(size: f32) -> egui::FontId {
+    let size = text_size(size);
     if bolder() {
         return fastframe_fonts::Weight::Medium.font_id(size);
     }
@@ -613,6 +653,7 @@ pub fn regular(size: f32) -> egui::FontId {
 }
 
 pub fn medium(size: f32) -> egui::FontId {
+    let size = text_size(size);
     if bolder() {
         return fastframe_fonts::Weight::SemiBold.font_id(size);
     }
@@ -620,6 +661,7 @@ pub fn medium(size: f32) -> egui::FontId {
 }
 
 pub fn semibold(size: f32) -> egui::FontId {
+    let size = text_size(size);
     if bolder() {
         return fastframe_fonts::Weight::Bold.font_id(size);
     }
@@ -627,7 +669,7 @@ pub fn semibold(size: f32) -> egui::FontId {
 }
 
 pub fn bold(size: f32) -> egui::FontId {
-    fastframe_fonts::Weight::Bold.font_id(size)
+    bold_exact(text_size(size))
 }
 
 /// How the desktop renders text, read once per process.
@@ -815,10 +857,10 @@ fn apply_to_style(style: &mut egui::Style, palette: &Palette) {
     use egui::FontFamily::{Monospace, Proportional};
     use egui::{FontId, TextStyle};
     style.text_styles = [
-        (TextStyle::Small, FontId::new(11.5, Proportional)),
+        (TextStyle::Small, FontId::new(12.0, Proportional)),
         (TextStyle::Body, FontId::new(14.0, Proportional)),
         (TextStyle::Button, FontId::new(14.0, Proportional)),
-        (TextStyle::Heading, FontId::new(22.0, Proportional)),
+        (TextStyle::Heading, FontId::new(20.0, Proportional)),
         (TextStyle::Monospace, FontId::new(13.0, Monospace)),
     ]
     .into();
@@ -1000,11 +1042,12 @@ fastframe_icons::icons! {
 
 /// A static icon.
 pub fn icon(ui: &mut egui::Ui, icon: Icon, size: f32, color: Color32) -> Response {
-    ui.add(icon.image(color, size))
+    ui.add(icon.image(color, icon_size(size)))
 }
 
 /// Paints an icon centred in `rect` without allocating space.
 pub fn paint_icon(ui: &egui::Ui, icon: Icon, rect: egui::Rect, size: f32, color: Color32) {
+    let size = icon_size(size);
     let icon_rect = egui::Rect::from_center_size(
         rect.center() + play_glyph_offset(icon, size),
         Vec2::splat(size),
@@ -1120,6 +1163,9 @@ fn show_icon_button(
     // round it, 46 points rather than 38 for a 26-point icon.
     let control = crate::look::size_for(size + ICON_BUTTON_PAD);
     let height = icon_button_side(ctx, size);
+    // Spindle: the box stays the one the caller made room for; only the
+    // icon in it goes on the scale.
+    let size = icon_size(size);
     let button = fastframe_ui::Button::icon_only(icon.image(Color32::WHITE, size))
         .size(control)
         .height(height)
@@ -1768,6 +1814,28 @@ pub fn subtle(ui: &mut egui::Ui, palette: &Palette, label: &str) -> Response {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Spindle: whatever size a line names, letters come in seven sizes up to
+    /// a page's title, and an icon in two.
+    #[test]
+    fn text_and_icons_keep_to_their_sizes() {
+        let steps = || (0..=60).map(|half| half as f32 * 0.5);
+        let mut text: Vec<f32> = steps().map(text_size).collect();
+        text.dedup();
+        assert_eq!(text, [10.0, 12.0, 13.0, 14.0, 16.0, 20.0, 28.0]);
+        let mut icons: Vec<f32> = steps()
+            .filter(|size| (13.0..=22.0).contains(size))
+            .map(icon_size)
+            .collect();
+        icons.dedup();
+        assert_eq!(icons, [16.0, 20.0]);
+        // A size on the scale stays as it is, and so does a big name.
+        for size in text.into_iter().chain([40.0, 56.0]) {
+            assert_eq!(text_size(size), size);
+            assert_eq!(regular(size).size, size);
+        }
+        assert_eq!(bold_exact(23.0).size, 23.0);
+    }
 
     /// The play disc's hover follows the palette's text (#1426): the
     /// built-in dark theme's is white as it always was, a custom theme's

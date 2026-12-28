@@ -349,7 +349,7 @@ pub fn connect_strip(app: &mut App, ui: &mut egui::Ui) {
                         let jam_response = ui
                             .scope(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
-                                theme::icon(ui, Icon::Users, 14.0, mark);
+                                theme::icon(ui, Icon::Headphones, 14.0, mark);
                                 theme::text(ui, &label, theme::medium(12.5), ink);
                             })
                             .response

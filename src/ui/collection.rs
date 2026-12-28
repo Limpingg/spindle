@@ -1745,14 +1745,14 @@ impl fastframe_ui::TableDelegate for SongRows<'_, '_> {
                 // the clock never had to leave.
                 let clock = Rect::from_center_size(
                     pos2(rect.left() + 30.0, rect.center().y),
-                    Vec2::splat(15.0),
+                    Vec2::splat(16.0),
                 );
                 let color = if active.is_some() {
                     palette.accent
                 } else {
                     palette.secondary
                 };
-                Icon::Clock.image(color, 15.0).paint_at(ui, clock);
+                Icon::Clock.image(color, 16.0).paint_at(ui, clock);
                 if let Some(sort) = active {
                     sort_arrow(
                         ui.painter(),

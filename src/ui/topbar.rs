@@ -14,7 +14,7 @@ use crate::theme::{self, Icon, Palette};
 const ITEM_SPACING: f32 = 8.0;
 /// The account avatar, and the icon in each of the three buttons beside it.
 const AVATAR_SIZE: f32 = 36.0;
-const ICON_BUTTON_ICON: f32 = 19.0;
+const ICON_BUTTON_ICON: f32 = 20.0;
 /// `theme::icon_button` pads its icon by 12 px.
 const ICON_BUTTON_SIZE: f32 = ICON_BUTTON_ICON + 12.0;
 const SPINNER_SIZE: f32 = 15.0;
@@ -22,8 +22,8 @@ const SPINNER_SIZE: f32 = 15.0;
 /// the icon and matching padding at both ends.
 const BADGE_PADDING_Y: f32 = 12.0;
 const BADGE_ICON_CENTER: f32 = 14.0;
-const BADGE_TEXT_LEFT: f32 = 24.0;
-/// The text starts 24 px in; leave 8 px after it to match the space before
+const BADGE_TEXT_LEFT: f32 = 26.0;
+/// The text starts 26 px in; leave 8 px after it to match the space before
 /// the icon.
 const BADGE_PADDING_X: f32 = BADGE_TEXT_LEFT + 8.0;
 /// The width the search field aims for, the most it ever takes, and the
@@ -236,9 +236,9 @@ fn badge(
     } else {
         rect.center()
     };
-    icon.image(palette.accent, 13.0).paint_at(
+    icon.image(palette.accent, 16.0).paint_at(
         ui,
-        egui::Rect::from_center_size(icon_center, Vec2::splat(13.0)),
+        egui::Rect::from_center_size(icon_center, Vec2::splat(16.0)),
     );
     if labels {
         ui.painter().galley(

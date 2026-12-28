@@ -304,7 +304,7 @@ fn device_name(ui: &mut egui::Ui, palette: &theme::Palette, name: &str) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = theme::space::M;
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
-                theme::paint_icon(ui, theme::Icon::Headphones, rect, 18.0, palette.accent);
+                theme::paint_icon(ui, theme::Icon::Laptop, rect, 18.0, palette.accent);
                 wrapped(ui, name, theme::semibold(14.5), palette.text);
             });
         });
@@ -313,7 +313,7 @@ fn device_name(ui: &mut egui::Ui, palette: &theme::Palette, name: &str) {
 fn welcome(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
-    badge(ui, &palette, theme::Icon::Headphones, palette.accent);
+    badge(ui, &palette, theme::Icon::Laptop, palette.accent);
     ui.add_space(16.0);
     heading(
         ui,

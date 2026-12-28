@@ -9916,7 +9916,7 @@ pub(crate) mod tests {
             app.show_lyrics_panel = lyrics;
             let placed = drawn(&mut app);
             if queue {
-                assert_same_row(&placed, "Queue", "Recently played");
+                assert_same_row(&placed, "Queue", "Recent");
             }
             if lyrics {
                 assert_same_row(&placed, "Lyrics", "Follow");

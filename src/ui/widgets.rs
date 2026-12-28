@@ -1328,7 +1328,7 @@ pub(crate) fn playlist_picker(
                             pos2(right - 8.0, row.rect.center().y),
                             Vec2::splat(16.0),
                         );
-                        Icon::Users.image(palette.secondary, 15.0).paint_at(ui, cell);
+                        Icon::Users.image(palette.secondary, 16.0).paint_at(ui, cell);
                     }
                     let row = if shared.contains(id.as_str()) {
                         row.on_hover_text(gettext(locale, "Collaborative playlist"))
@@ -4472,7 +4472,7 @@ pub fn search_field(
         // The box must fit what `theme::icon_button` allocates around the
         // glyph; a smaller child makes egui clamp its centered layout to
         // the child's top edge, dropping the glyph below the midline.
-        let clear_size = 15.0;
+        let clear_size = 16.0;
         let clear_rect = Rect::from_center_size(
             pos2(rect.right() - 17.0, rect.center().y),
             Vec2::splat(clear_size + theme::ICON_BUTTON_PAD),

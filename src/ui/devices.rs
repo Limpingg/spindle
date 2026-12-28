@@ -122,9 +122,9 @@ fn enable_playback_row(app: &mut App, ui: &mut egui::Ui) {
             .rect_filled(rect, egui::CornerRadius::same(6), palette.surface_hover);
     }
     let icon_rect =
-        Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(22.0));
+        Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(20.0));
     Icon::Laptop
-        .image(palette.text, 22.0)
+        .image(palette.text, 20.0)
         .paint_at(ui, icon_rect);
     let painter = ui.painter().with_clip_rect(rect);
     painter.text(
@@ -184,13 +184,13 @@ fn receiver_row(app: &mut App, ui: &mut egui::Ui, receiver: &crate::zeroconf::Re
             .rect_filled(rect, egui::CornerRadius::same(6), palette.surface_hover);
     }
     let icon_rect =
-        Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(22.0));
+        Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), Vec2::splat(20.0));
     let icon = if receiver.cast {
         Icon::Cast
     } else {
         Icon::Speaker
     };
-    icon.image(palette.text, 22.0).paint_at(ui, icon_rect);
+    icon.image(palette.text, 20.0).paint_at(ui, icon_rect);
     let painter = ui.painter().with_clip_rect(rect);
     crate::bidi::paint_line(
         &painter,
@@ -275,11 +275,11 @@ fn output_picker(app: &mut App, ui: &mut egui::Ui) {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(6), palette.surface_hover);
     }
-    Icon::Volume2.image(palette.secondary, 18.0).paint_at(
+    Icon::Volume2.image(palette.secondary, 20.0).paint_at(
         ui,
         Rect::from_center_size(
             pos2(rect.left() + 24.0, rect.center().y),
-            egui::Vec2::splat(18.0),
+            egui::Vec2::splat(20.0),
         ),
     );
     let painter = ui.painter().with_clip_rect(rect);
@@ -516,14 +516,14 @@ fn device_row(
     };
     let icon_rect = Rect::from_center_size(
         pos2(rect.left() + 24.0, rect.center().y),
-        egui::Vec2::splat(22.0),
+        egui::Vec2::splat(20.0),
     );
     (if is_soloist {
         Icon::Laptop
     } else {
         device_icon(&device.kind)
     })
-    .image(color, 22.0)
+    .image(color, 20.0)
         .paint_at(ui, icon_rect);
     let painter = ui.painter().with_clip_rect(rect);
     crate::bidi::paint_line(
@@ -774,12 +774,12 @@ fn current_card(
             let (rect, response) =
                 ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
             device_icon(&kind)
-                .image(palette.accent, 22.0)
+                .image(palette.accent, 20.0)
                 .paint_at(
                     ui,
                     Rect::from_center_size(
                         pos2(rect.left() + 12.0, rect.center().y),
-                        egui::Vec2::splat(22.0),
+                        egui::Vec2::splat(20.0),
                     ),
                 );
             let painter = ui.painter().with_clip_rect(rect);
@@ -809,11 +809,11 @@ fn current_card(
                 } else {
                     Icon::ChevronRight
                 };
-                arrow.image(palette.secondary, 18.0).paint_at(
+                arrow.image(palette.secondary, 16.0).paint_at(
                     ui,
                     Rect::from_center_size(
                         pos2(rect.right() - 10.0, rect.center().y),
-                        egui::Vec2::splat(18.0),
+                        egui::Vec2::splat(16.0),
                     ),
                 );
                 let label = gettext(locale, "Audio output");
@@ -907,7 +907,8 @@ fn jam_line(app: &mut App, ui: &mut egui::Ui) {
             .rect_filled(rect, CornerRadius::same(6), palette.surface_hover);
     }
     // Spindle: an action in full text colour, not a faded caption.
-    Icon::Users
+    // Listening together: the people icon is for people.
+    Icon::Headphones
         .image(palette.text, 16.0)
         .paint_at(
             ui,

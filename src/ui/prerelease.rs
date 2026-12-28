@@ -88,7 +88,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, data: &Prerelease) {
             if ui.available_width() >= 360.0 {
                 let measured = ui
                     .painter()
-                    .layout_no_wrap(data.album.name.clone(), theme::bold(title_size), hero_text)
+                    .layout_no_wrap(data.album.name.clone(), theme::bold_exact(title_size), hero_text)
                     .size()
                     .x;
                 title_size *= (ui.available_width() / measured.max(1.0)).min(1.0);
@@ -96,7 +96,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, data: &Prerelease) {
             let title = crate::bidi::layout(
                 ui.painter(),
                 &data.album.name,
-                theme::bold(title_size),
+                theme::bold_exact(title_size),
                 hero_text,
                 ui.available_width(),
                 3,

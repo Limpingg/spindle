@@ -70,7 +70,7 @@ pub fn look(palette: &Palette) -> Look {
                 heights: PerSize::new(xsmall, small, medium, large),
                 paddings: PerSize::new(8.0, 12.0, 18.0, 20.0),
                 text_sizes: PerSize::new(12.0, 13.0, 13.0, 14.0),
-                icon_sizes: PerSize::new(16.0, 15.0, 19.0, 26.0),
+                icon_sizes: PerSize::new(16.0, 16.0, 20.0, 26.0),
                 gaps: PerSize::new(4.0, 6.0, 6.0, 8.0),
             };
             shape.elevation = Elevation::uniform(
@@ -78,8 +78,8 @@ pub fn look(palette: &Palette) -> Look {
                 ShadowShape::down(6, 20),
                 ShadowShape::down(6, 24),
             );
-            // Descriptions under a setting's title, at 12.5.
-            shape.type_scale.subheadline.size = 12.5;
+            // Descriptions under a setting's title, a step under it.
+            shape.type_scale.subheadline.size = 12.0;
             let metrics = &mut shape.metrics;
             // Menus: 28-point rows, text 10 in, the icon's 16 and 10 to the
             // label, 6 around the rows (widgets.rs before fastframe-ui).

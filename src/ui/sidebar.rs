@@ -415,7 +415,7 @@ fn sort_menu(app: &mut App, ui: &mut egui::Ui, shelf: Filter, selected: LibraryS
     // the filter chips beside it.
     let response = ui.add(
         egui::Button::image_and_text(
-            Icon::ChevronDown.image(app.palette.secondary, 14.0),
+            Icon::ChevronDown.image(app.palette.secondary, 16.0),
             egui::RichText::new(label.as_ref())
                 .font(theme::regular(13.0))
                 .color(app.palette.secondary),
@@ -729,9 +729,9 @@ fn paint_expanded_art(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             10.0,
             palette.panel.gamma_multiply(0.9),
         );
-        Icon::ChevronDown.image(palette.text, 14.0).paint_at(
+        Icon::ChevronDown.image(palette.text, 12.0).paint_at(
             ui,
-            Rect::from_center_size(chevron_rect.center(), Vec2::splat(14.0)),
+            Rect::from_center_size(chevron_rect.center(), Vec2::splat(12.0)),
         );
         if chevron.clicked() {
             app.settings.art_expanded = false;
@@ -1098,8 +1098,8 @@ fn nav_row(
             palette.secondary
         };
         let icon_rect =
-            Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(22.0));
-        icon.image(color, 22.0).paint_at(ui, icon_rect);
+            Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), Vec2::splat(20.0));
+        icon.image(color, 20.0).paint_at(ui, icon_rect);
         ui.painter().text(
             pos2(rect.left() + 46.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
@@ -1179,7 +1179,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
         // Spindle: the icon has two clear points at its left; its lines, not
         // its box, start where the chips and covers do.
         ui.add_space(LIBRARY_ITEM_PADDING - 2.0);
-        theme::icon(ui, Icon::Library, 22.0, palette.secondary);
+        theme::icon(ui, Icon::Library, 20.0, palette.secondary);
         ui.add_space(2.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -1247,7 +1247,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     if super::widgets::menu_item(
                         ui,
                         &palette,
-                        Some(Icon::Users),
+                        Some(Icon::Headphones),
                         &gettext(locale, "Jam"),
                     ) {
                         app.actions.push(Action::StartJam);
@@ -1277,7 +1277,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let heading = gettext(locale, "Library");
                 let room = ui.available_width() - 6.0;
-                let fits = [15.0, 14.0, 13.0].into_iter().find(|&size| {
+                let fits = [16.0, 14.0, 13.0].into_iter().find(|&size| {
                     ui.painter()
                         .layout_no_wrap(heading.to_string(), theme::bold(size), palette.text)
                         .size()
@@ -1809,10 +1809,10 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                     } else if pinned {
                         let icon_rect = Rect::from_center_size(
                             pos2(rect.right() - 16.0, rect.center().y),
-                            Vec2::splat(13.0),
+                            Vec2::splat(16.0),
                         );
                         Icon::Pin
-                            .image(palette.secondary, 13.0)
+                            .image(palette.secondary, 16.0)
                             .paint_at(ui, icon_rect);
                     }
                     // Rows that cannot accept a song or album step back a little.

@@ -410,7 +410,7 @@ fn menus(app: &mut App, friend: &FriendActivity, parts: &RowParts) {
         fastframe_ui::Menu::new().show_context(response, |ui| {
             widgets::item_menu(ui, app, &song, None, None);
             widgets::menu_separator(ui, &palette);
-            if widgets::menu_item(ui, &palette, Some(Icon::Users), &gettext(locale, "Start a Jam")) {
+            if widgets::menu_item(ui, &palette, Some(Icon::Headphones), &gettext(locale, "Start a Jam")) {
                 app.actions.push(Action::StartJam);
             }
         });
@@ -461,7 +461,7 @@ const LISTENING_DOT: egui::Color32 = egui::Color32::from_rgb(66, 133, 244);
 fn line_font() -> egui::FontId {
     theme::regular(12.5)
 }
-const CONTEXT_ICON: f32 = 13.0;
+const CONTEXT_ICON: f32 = 16.0;
 
 /// Four bars of uneven height while a friend listens. They hold still: a
 /// moving picture would redraw the window every frame for as long as anyone

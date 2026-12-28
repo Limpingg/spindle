@@ -253,6 +253,7 @@ notes/history.md`) and read the matching section before changing that area:
 - Fewer requests at start, playback login renewal (1.0.18, 2026-12-23)
 - Reconnect notice, New releases kept on disk (1.0.19, 2026-12-23)
 - Edit details from the page (1.0.10, 2026-12-11)
+- Seven text sizes, two icon sizes (1.19.3, 2026-12-28)
 - One design system (1.19.2, 2026-12-28)
 - Spotifast 0.19.0 (Spindle 1.19.1, 2026-12-27)
 - Spotifast 0.17.3 and 0.18.0 (Spindle 0.17.301, 0.18.1, 2026-12-08)

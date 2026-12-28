@@ -438,9 +438,9 @@ pub fn episode_row(
     let mut x = meta_pos.x + meta_galley.size().x + 10.0;
     if let Some(resume) = resume {
         if resume.fully_played {
-            let check = Rect::from_center_size(pos2(x + 8.0, footer_y), Vec2::splat(14.0));
+            let check = Rect::from_center_size(pos2(x + 8.0, footer_y), Vec2::splat(16.0));
             Icon::CircleCheck
-                .image(palette.accent, 14.0)
+                .image(palette.accent, 16.0)
                 .paint_at(ui, check);
             ui.painter().text(
                 pos2(x + 20.0, footer_y),

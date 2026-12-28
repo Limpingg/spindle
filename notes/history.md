@@ -995,5 +995,28 @@ gaps, paddings and corners off any scale, and 8 are left, all on purpose
 Seen on screen in the demo on Linux: 25 screens, light, four colored themes and
 the narrowest window. Not seen on Nick's Mac or PC before the release.
 
-Left for Nick to decide, with previews: text sizes and icons (notes/design.md,
-last part).
+Text sizes and icons were left for Nick to decide, with previews; he took all
+four the same night (1.19.3).
+
+## Seven text sizes, two icon sizes (1.19.3, 2026-12-28)
+
+What Nick picked from the audit's previews. notes/design.md has the tables.
+
+- 21 text sizes became 7 and nine icon sizes 2, rounded in one place each
+  (`theme::text_size`, `theme::icon_size`) so Spotifast's lines stay as they
+  are and what it adds later lands on the scale. The full screen lyrics and a
+  coming album's title use `bold_exact`: one grows as it is sung, the other is
+  measured to fit.
+- Pane titles are 16 (Connect was 18, Library and Queue 15), section titles 20
+  (New releases and Your top songs were 17, Settings 18), page titles 28 (Home
+  and New releases were 30).
+- A Jam is headphones in Connect, the strip, a friend's menu and Create. The
+  people icon is left to people. Soloist's setup screens had the headphones and
+  took the laptop, as Connect draws it.
+- Lyrics use the vocal microphone everywhere; the plain one is podcasts'.
+- Queue: in a narrow window "Recently played" ran under the moon and save
+  buttons, before this release too. It says Recent there, Spotifast's own word,
+  and the buttons sit closer.
+
+Seen on screen in the demo on Linux, down to the narrowest window. Not seen on
+Nick's Mac or PC before the release.

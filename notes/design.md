@@ -87,9 +87,40 @@ All edges are 1 point. A divider sits midway between the rows it separates.
   beside the cover, Reconnect beside its message.
 - What waits for something else is muted but readable.
 
-## Not settled: type and icons
+## Text: seven sizes, one per job
 
-Counted on 2026-12-28, and Nick's to decide: 21 text sizes from 9 to 30, half
-point steps among them, and icons at 13 to 22. The people icon stands for
-listening activity, Jam, collaborators, "added by" and followed artists, and
-lyrics uses both microphones while the plain one is also the podcasts'.
+| Size | For |
+| --- | --- |
+| 10 | a badge (E, a countdown's label) |
+| 12 | what comes second: the artist under a song, a description |
+| 13 | controls, settings, column heads |
+| 14 | what you read: song and playlist names |
+| 16 | the title of a pane: Library, Queue, Connect, Lyrics |
+| 20 | the title of a section or a dialog |
+| 28 | the title of a page |
+
+Above 28 there is only the name at the head of a playlist, album, artist or
+podcast, which shrinks to fit. Titles on one level are one size whether or not
+they open something: "New releases" was smaller than "Your top mixes" only
+because it is a link.
+
+`theme::text_size` does the rounding inside `regular`, `medium`, `semibold` and
+`bold`, so a line that says 12.5 draws 12. It is there and not at the 150 places
+that name a size because most of those are Spotifast's lines. Letters measured
+to fit or that grow while drawn take `bold_exact`.
+
+## Icons: two sizes, one meaning each
+
+16 beside text, in a row or in a menu, 20 for a button on its own
+(`theme::icon_size`, inside `icon`, `paint_icon` and the icon buttons; an
+`Icon::X.image(..)` drawn by hand names 16 or 20 itself). A 12 point mark inside
+a badge, a page's 26 point play row and an empty page's picture keep theirs. The
+Library heading's four buttons are 16, since the word would not fit beside 20s.
+
+- `Users`: people. Listening activity, collaborators, who added a song.
+- `Headphones`: a Jam, listening together. Nothing else.
+- `Laptop`: this computer, and so Soloist, which plays on it.
+- `MicVocal`: lyrics. `Mic`: podcasts.
+
+Before giving something an icon, look for the icon's name in src/ui: if it
+already means something else, pick another.

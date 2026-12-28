@@ -71,25 +71,45 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         let title = gettext(app.locale, "Queue");
         let close_label = gettext(app.locale, "Close");
         let locale = app.locale;
+        // Spindle: in a narrow panel the second tab goes by its short name
+        // and the buttons move together, or its last letters ran under them.
+        let tabs = [gettext(locale, "Queue"), gettext(locale, "Recently played")];
+        let tabs_width: f32 = tabs
+            .iter()
+            .map(|label| {
+                ui.painter()
+                    .layout_no_wrap(label.to_string(), theme::bold(16.0), palette.text)
+                    .size()
+                    .x
+            })
+            .sum();
+        let button = theme::icon_button_side(ui.ctx(), 18.0);
+        let narrow = tabs_width + 24.0 + 3.0 * (button + 8.0) > ui.available_width();
         egui::Sides::new().shrink_left().show(
             ui,
             |ui| {
                 // Spindle: Spotify's two tabs in the header, the chosen one
                 // white and underlined in green.
                 let _ = &title;
-                ui.spacing_mut().item_spacing.x = 22.0;
+                ui.spacing_mut().item_spacing.x = if narrow { 12.0 } else { 24.0 };
                 for (choice, label) in [
                     (QueueTab::Queue, gettext(locale, "Queue")),
                     (QueueTab::Recents, gettext(locale, "Recently played")),
                 ] {
                     let chosen = tab == choice;
+                    let shown = if narrow && choice == QueueTab::Recents {
+                        gettext(locale, "Recent")
+                    } else {
+                        label.clone()
+                    };
                     let response = ui
                         .add(
                             egui::Label::new(
-                                egui::RichText::new(label.as_ref())
-                                    .font(theme::bold(15.0))
+                                egui::RichText::new(shown.as_ref())
+                                    .font(theme::bold(16.0))
                                     .color(if chosen { palette.text } else { palette.secondary }),
                             )
+                            .truncate()
                             .selectable(false)
                             .sense(egui::Sense::click()),
                         )
@@ -119,6 +139,9 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 }
             },
             |ui| {
+                if narrow {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                }
                 close = theme::icon_button(
                     ui,
                     Icon::X,
