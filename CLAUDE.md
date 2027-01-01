@@ -263,3 +263,12 @@ notes/history.md`) and read the matching section before changing that area:
 - Live test of 0.14.126 (Windows PC, 2026-10-21)
 - Facts from the live test (Windows PC, 2026-10-20)
 - The old from-scratch app
+
+## Brain
+
+`brain/` holds project notes that last across sessions. The index loads here:
+
+@brain/index.md
+
+- Read the notes that match the task before acting.
+- After a mistake or correction, suggest running `/reflect`. Don't write notes without approval.
